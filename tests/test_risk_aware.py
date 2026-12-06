@@ -287,24 +287,32 @@ def test_first_training_run_baselines_reproduce():
 
 @pytest.mark.skipif(not DATASET.exists(), reason="maze dataset not checked out")
 def test_training_smoke_and_exact_resume(tmp_path):
-    """Two tiny runs (4 mazes): 3 epochs straight vs 2 epochs then --resume to 3."""
+    """Tiny runs (4 mazes): 3 epochs straight vs 2 epochs, then resumed to 3, both in the
+    same folder (--resume) and into a new one (--resume-from, as after a cloud pull)."""
     import torch
 
-    from neural_astar.risk_aware.model import load_risk_aware
+    from neural_astar.risk_aware.model import load_risk_aware, torch_load
     from neural_astar.risk_aware.training import TrainConfig, train
 
     common = dict(limit=4, batch_size=4, device="cpu", data=DATASET)
+    quiet = dict(log_fn=lambda m: None)
     straight = tmp_path / "straight"
-    train(TrainConfig(epochs=3, out_dir=straight, **common), log_fn=lambda m: None)
+    train(TrainConfig(epochs=3, out_dir=straight, **common), **quiet)
     resumed = tmp_path / "resumed"
-    train(TrainConfig(epochs=2, out_dir=resumed, **common), log_fn=lambda m: None)
-    train(TrainConfig(epochs=3, out_dir=resumed, resume=True, **common), log_fn=lambda m: None)
+    train(TrainConfig(epochs=2, out_dir=resumed, **common), **quiet)
+    elsewhere = tmp_path / "elsewhere"
+    train(TrainConfig(epochs=3, out_dir=elsewhere, resume_from=resumed, **common), **quiet)
+    train(TrainConfig(epochs=3, out_dir=resumed, resume=True, **common), **quiet)
 
-    for name in ("best.pt", "last.pt", "log.csv", "config.json"):
-        assert (resumed / name).exists()
-    a, b = torch.load(straight / "last.pt"), torch.load(resumed / "last.pt")
-    assert a["epoch"] == b["epoch"] == 3
-    assert all(torch.equal(x, y) for x, y in zip(a["state_dict"].values(), b["state_dict"].values()))
-    assert [r["val_loss"] for r in a["log"]] == [r["val_loss"] for r in b["log"]]
-    model, cfg, _ = load_risk_aware(resumed / "best.pt")
+    a = torch_load(straight / "last.pt")
+    for folder in (resumed, elsewhere):
+        for name in ("best.pt", "last.pt", "log.csv", "config.json"):
+            assert (folder / name).exists()
+        b = torch_load(folder / "last.pt")
+        assert a["epoch"] == b["epoch"] == 3
+        assert all(torch.equal(x, y) for x, y in zip(a["state_dict"].values(), b["state_dict"].values()))
+        assert [r["val_loss"] for r in a["log"]] == [r["val_loss"] for r in b["log"]]
+    model, cfg, _ = load_risk_aware(elsewhere / "best.pt")
     assert cfg["sensors"] == ["multi-look"] and cfg["estimator"] == "per-cell"
+    with pytest.raises(ValueError, match="settings differ"):
+        train(TrainConfig(epochs=4, out_dir=resumed, resume=True, **{**common, "batch_size": 2}), **quiet)

@@ -1,0 +1,54 @@
+# ml-infra project config: committed, shared with collaborators.
+# Personal overrides: mlinfra.local.yaml (git-ignored) or ~/.config/mlinfra/config.yaml.
+# Every key and its default: `gpu config`, and docs/CONFIG.md in the ml-infra repo.
+# How this project trains on it: risk_aware/README.md, "Training on a rented GPU".
+project: ae8803-final
+
+image:
+  # Stock PyTorch 2.5.1 / CUDA 12.1 / Python 3.11 image, pinned by digest. Tools it lacks
+  # (rsync, tmux, gcloud) are installed at init. The local environment pins PyTorch 1.12.1;
+  # training gives the same results on both (risk_aware/README.md).
+  ref: pytorch/pytorch:2.5.1-cuda12.1-cudnn9-runtime@sha256:831247999fbf7e08f61b3e39f6d77ee434f38f6f07f769d00db451e853878067
+
+remote:
+  # First on PATH on the instance: the image's Python.
+  path: [/opt/conda/bin]
+  env:
+    PYTHONPATH: /workspace/project/src   # the neural_astar package, straight from the synced code
+    MPLBACKEND: Agg
+  # Runs from the repo root on every init and boot: packages, and the pretrained checkpoint.
+  init: infra/init.sh
+  # A "Project checks" section in `gpu-check`: one tiny training epoch on the GPU.
+  check: infra/check.sh
+  check_modules: [numpy, torch, torchvision, segmentation_models_pytorch, pqdict, matplotlib]
+
+# The upstream pretrained Neural A* (needed by risk_aware/evaluate.py and eval_sensors.py, not
+# by training). *.ckpt files are never synced, so instances get it from GCS; infra/init.sh
+# links it to the path the scripts expect.
+assets:
+  pretrained_neural_astar:
+    local: model/mazes_032_moore_c8/lightning_logs/version_0/checkpoints/epoch=33-step=272.ckpt
+    sha256: 425aa171d5d87aea6a48be036ac05851dc820a71913b553e04d839973407816e
+    gcs: gs://dml-final-512920-mlinfra/ae8803-final/pretrained/neural_astar_mazes_032/mazes_032_moore_c8.ckpt
+    file: mazes_032_moore_c8.ckpt
+
+# Shared with the synesthesia project (user's decision, 2026-12-06: this course project needs
+# little storage). Everything of this project is under gs://dml-final-512920-mlinfra/ae8803-final/.
+gcs:
+  project: dml-final-512920
+  bucket: dml-final-512920-mlinfra
+
+wandb:
+  # Training logs to log.csv, not W&B, so no W&B key goes to instances.
+  key_file: null
+
+vast:
+  # Billed to the synesthesia Vast team (user's decision, 2026-12-06: few credits needed).
+  # Each person saves a key of that team here; to use your own account instead:
+  # vast: {api_key_file: null} in mlinfra.local.yaml
+  api_key_file: "~/.config/mlinfra/vast-synesthesia.key"
+  # The model is small: any of these is plenty. Target paths come from pure-Python A* on one
+  # CPU core every epoch, so a recent desktop CPU helps more than a bigger GPU.
+  gpus: [RTX_3060, RTX_3070, RTX_4060, RTX_4060_Ti, RTX_4070]
+  max_price: 0.60            # $/hr ceiling when `gpu launch` picks an offer
+  min_cuda: 12.1             # host driver must support the image's CUDA

@@ -159,15 +159,83 @@ run's validation and test maps, first-epoch training data and targets, initial
 weights and first-batch loss bit for bit, and every classical and pretrained row
 above (tested). The trained-model rows have not been re-run here.
 
+### Training on a rented GPU (ml-infra)
+
+The repo is set up for ml-infra (the `gpu` command, from `~/Git/ml-infra`): disposable
+Vast.ai instances, code sync, training in tmux, checkpoints in Google Cloud Storage. The files: `mlinfra.yaml` (settings), `infra/init.sh` (instance
+setup), `infra/requirements.txt`, `infra/check.sh` (a one-epoch CUDA test inside
+`gpu-check`) and `.syncignore`.
+
+- **Accounts.** Instances bill the synesthesia Vast team (key in
+  `~/.config/mlinfra/vast-synesthesia.key`). Checkpoints go to the synesthesia bucket
+  under this project's own prefix, `gs://dml-final-512920-mlinfra/ae8803-final/`.
+- **Image.** Stock PyTorch 2.5.1 / CUDA 12.1 / Python 3.11. `PYTHONPATH` points at
+  `src/`, and the other packages come from `infra/requirements.txt`. The pretrained
+  Neural A\* (`*.ckpt` files are never synced) comes from the bucket and is linked to its
+  usual path, so the evaluation scripts work on the instance too.
+- **Sync.** Code, tests and the one maze file (1.6 MB) go to the instance. The other
+  planning datasets, PDFs and local results stay home.
+
+```bash
+gpu launch ae1          # rent the cheapest matching GPU (shows the price first), set it up, copy the code
+gpu ssh ae1 gpu-check   # driver, packages, and one tiny training epoch on CUDA
+gpu ssh ae1             # then, on the instance:
+train --name ml-s1234 --ckpt-auto 300 -- python risk_aware/train.py --device cuda --out-dir {CKPT_DIR}
+```
+
+`{CKPT_DIR}` is `/workspace/checkpoints/<RUN>`, where `<RUN>` looks like
+`20261206-153000-ml-s1234`. `--ckpt-auto 300` uploads `best.pt`, `last.pt`, `log.csv` and
+`config.json` every 5 minutes and once more at the end. The console log goes to
+`/workspace/outputs/<RUN>/logs/train.log`, uploaded with them. `train ls`, `train attach`
+(detach with Ctrl-b d) and `ckpt status` show progress.
+
+Several runs in a row, then stop the instance (disk kept, about $0.03/hr):
+
+```bash
+cat > /workspace/runtime/seeds.jobs <<'JOBS'
+ml-s1234 python risk_aware/train.py --device cuda --seed 1234 --out-dir {CKPT_DIR}
+ml-s2026 python risk_aware/train.py --device cuda --seed 2026 --out-dir {CKPT_DIR}
+JOBS
+queue --name seeds --ckpt-auto 300 --stop-instance /workspace/runtime/seeds.jobs
+```
+
+Results home, then evaluate (on a laptop CPU this takes a few minutes):
+
+```bash
+gcloud storage cp -r gs://dml-final-512920-mlinfra/ae8803-final/experiments/<RUN> model/risk_aware/
+python risk_aware/evaluate.py --checkpoint model/risk_aware/<RUN>/checkpoints/best.pt
+```
+
+Or on the instance:
+`train --name eval-s1234 -- python risk_aware/evaluate.py --checkpoint /workspace/checkpoints/<RUN>/best.pt --out-dir {OUT_DIR}/artifacts`.
+
+**After an interruption.** If the instance survived (for example, it was stopped and
+started), start a new run that continues the old one. Pass the same settings as before;
+a mismatch is refused:
+
+```bash
+train --name ml-s1234-cont --ckpt-auto 300 -- python risk_aware/train.py --device cuda \
+  --out-dir {CKPT_DIR} --resume-from /workspace/checkpoints/<RUN>
+```
+
+On a new instance, `ckpt pull <RUN>` first. The continued run produces the same weights
+as an uninterrupted one (tested on CPU).
+
+**Finish** with `gpu destroy ae1` once `ckpt status` shows everything uploaded.
+
 ### Running on other machines
 
-- **PyTorch version.** The repo pins PyTorch 1.12.1. GPUs that need CUDA 11.8 or
-  newer (for example H100) need PyTorch 2.x. On newer PyTorch, `torch.clamp` has
-  a zero gradient exactly at its limits, and the differentiable A\* clamps its
-  search history to exactly 0 or 1 every step, so training silently learns
-  nothing. `fix_planner_gradients()` restores the 1.12 behaviour inside the
-  planner module (it does nothing on 1.12), and training stops with an error if
-  no gradient reaches the network. Not yet tested on PyTorch 2.x here.
+- **PyTorch version.** The repo pins PyTorch 1.12.1 locally; GPU instances run
+  2.5.1. Training gives the same results on both: identical first-batch loss, gradients
+  within 1e-6, and the same validation losses to 6 decimals over 4 small epochs. All
+  tests pass on 1.12.1, 2.5.1 and 2.15. On PyTorch 2.15 (and possibly earlier 2.x),
+  `torch.clamp` has a zero gradient exactly at its limits. The differentiable A\* clamps
+  its search history to exactly 0 or 1 every step, so the whole planner passes no
+  gradient and training learns nothing (measured: gradient exactly 0).
+  `fix_planner_gradients()` restores the 1.12 behaviour inside the planner module.
+  On 2.15 this gives the same gradients and losses as on 2.5.1, and on versions
+  without the problem it does nothing. Training also stops with an error if no
+  gradient reaches the network.
 - **Where time goes.** Target paths come from pure-Python A\* on the CPU, 800
   per epoch. On a GPU this probably dominates the epoch time.
 - Training is sensitive to floating-point details, so expect small differences

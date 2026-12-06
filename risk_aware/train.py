@@ -8,8 +8,13 @@ Run from the repository root:
     # New settings: uniform sensors with the neighbour estimate
     python risk_aware/train.py --sensors uniform --estimator neighbours --risk-weight 1000
 
-    # On a rented GPU: write to a synced folder and pick up after an interruption
-    python risk_aware/train.py --device cuda --out-dir /checkpoints/run1 --resume
+    # Pick up an interrupted run in the same folder
+    python risk_aware/train.py --out-dir model/risk_aware/run1 --resume
+
+    # Continue a run from another folder (e.g. pulled from cloud storage) into a new one
+    python risk_aware/train.py --out-dir NEW_DIR --resume-from OLD_DIR
+
+On a rented GPU (ml-infra), see risk_aware/README.md, "Training on a rented GPU".
 
 About 20 s per epoch on a 2-core CPU (50 epochs). Computing the target paths
 with classical A* runs on the CPU every epoch, so a GPU mainly speeds up the
@@ -47,6 +52,9 @@ def parse_args() -> TrainConfig:
     p.add_argument("--out-dir", type=Path, default=None,
                    help="where best.pt, last.pt, log.csv and config.json go (default: model/risk_aware/<run name>)")
     p.add_argument("--resume", action="store_true", help="continue from <out-dir>/last.pt if it exists")
+    p.add_argument("--resume-from", type=Path, default=None,
+                   help="continue the run in this folder (or this last.pt): its checkpoints are copied to "
+                        "--out-dir first, unless --out-dir already has a last.pt")
     p.add_argument("--limit", type=int, default=None, help="mazes per split, for a quick smoke test")
     p.add_argument("--data", type=Path, default=None, help="dataset .npz (default: the repo's 32x32 mazes)")
     a = p.parse_args()
@@ -54,7 +62,7 @@ def parse_args() -> TrainConfig:
         sensors=tuple(a.sensors), estimator=a.estimator, risk_weight=a.risk_weight, epochs=a.epochs,
         batch_size=a.batch_size, lr=a.lr, risk_cap=a.risk_cap, guidance_scale=a.guidance_scale,
         no_risk_in_planner=a.no_risk_in_planner, tmax=a.tmax, seed=a.seed, device=a.device,
-        out_dir=a.out_dir, resume=a.resume, limit=a.limit, data=a.data,
+        out_dir=a.out_dir, resume=a.resume, resume_from=a.resume_from, limit=a.limit, data=a.data,
     )
 
 

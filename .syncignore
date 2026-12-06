@@ -1,0 +1,30 @@
+# Extra paths `gpu sync-up` / `gpu sync-down` never copy, one per line. Same subset of
+# gitignore syntax as the built-in list: `dir/` matches directories, a leading `/` anchors
+# to the repo root, patterns with `/` match the whole path, others match any basename.
+#
+# Built in already: .git, caches, virtualenvs, /runs/ /outputs/ /wandb/ /videos/
+# /checkpoints/ /datasets/ /pretrained/, *.pth *.pt *.ckpt *.tmp, credential-like files
+# (.env, *.pem, *.key, *credentials*.json) and mlinfra.local.yaml.
+#
+# Large inputs belong in GCS (`data push NAME` on an instance), not in sync.
+# /data/
+
+# Not needed on instances. Of planning-datasets, training and evaluation read only
+# data/mpd/mazes_032_moore_c8.npz (1.6 MB); the rest is about 90 MB.
+/planning-datasets/data/street/
+/planning-datasets/data/mpd/original/
+/planning-datasets/data/mpd/all_064_moore_c16.npz
+/planning-datasets/data/mpd/alternating_gaps_032_moore_c8.npz
+/planning-datasets/data/mpd/bugtrap_forest_032_moore_c8.npz
+/planning-datasets/data/mpd/forest_032_moore_c8.npz
+/planning-datasets/data/mpd/gaps_and_forest_032_moore_c8.npz
+/planning-datasets/data/mpd/multiple_bugtraps_032_moore_c8.npz
+/planning-datasets/data/mpd/shifting_gaps_032_moore_c8.npz
+/planning-datasets/data/mpd/single_bugtrap_032_moore_c8.npz
+/planning-datasets/visualize.ipynb
+/assets/
+# Personal files and local results
+*.pdf
+/amr.ipynb
+/notebooks/neural-astar/
+/model/risk_aware/

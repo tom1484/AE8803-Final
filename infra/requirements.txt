@@ -1,0 +1,9 @@
+# Installed into the GPU image's Python by infra/init.sh. PyTorch 2.5.1 and torchvision come
+# with the image (mlinfra.yaml). Local setups use pyproject.toml (PyTorch 1.12.1) instead.
+# Versions match the local environment the reported numbers come from; numpy matters most,
+# since it draws the sensor noise.
+numpy==1.26.4
+segmentation-models-pytorch==0.3.1
+pqdict==1.2.0
+matplotlib==3.9.4
+pytest==8.4.2

@@ -24,6 +24,7 @@ import copy
 import csv
 import json
 import os
+import shutil
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -76,6 +77,7 @@ class TrainConfig:
     device: str = field(default_factory=_default_device)
     out_dir: Optional[Path] = None  # default: model/risk_aware/<run name>
     resume: bool = False  # continue from out_dir/last.pt if it exists
+    resume_from: Optional[Path] = None  # a run folder (or its last.pt) to continue from in out_dir
     limit: Optional[int] = None  # mazes per split, for smoke tests
     data: Optional[Path] = None  # dataset .npz; default: the repo's 32x32 mazes
 
@@ -222,8 +224,20 @@ def train(cfg: TrainConfig, log_fn=print) -> Path:
 
     start_epoch, best, log = 1, float("inf"), []
     last_path = out_dir / "last.pt"
-    if cfg.resume and last_path.exists():
-        state = torch_load(last_path, device)
+    if cfg.resume_from and not last_path.exists():
+        # e.g. a run pulled from cloud storage into another folder: carry its checkpoints over
+        source = Path(cfg.resume_from)
+        source = source.parent if source.is_file() else source
+        if not (source / "last.pt").exists():
+            raise FileNotFoundError(f"--resume-from: no last.pt in {source}")
+        for name in ("last.pt", "best.pt"):
+            if (source / name).exists():
+                shutil.copy2(source / name, out_dir / name)
+        log_fn(f"Copied the checkpoints of {source} to {out_dir}")
+    if (cfg.resume or cfg.resume_from) and last_path.exists():
+        # Load on the CPU: random-number states must be restored from CPU tensors, and
+        # load_state_dict moves weights and optimizer state to the model's device.
+        state = torch_load(last_path, "cpu")
         changed = [k for k in RESUME_KEYS if state["config"].get(k) != config.get(k)]
         if changed:
             raise ValueError(f"cannot resume {last_path}: settings differ ({', '.join(changed)})")
