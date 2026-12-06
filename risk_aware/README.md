@@ -12,6 +12,9 @@ without driving into a true wall.
 | `risk_aware/train.py` | Train Risk-Aware Neural A\* |
 | `risk_aware/evaluate.py` | Risk-Aware Neural A\* against the classical planners and the pretrained Neural A\* |
 | `risk_aware/eval_sensors.py` | Classical planners and the pretrained Neural A\* across sensors and estimates |
+| `risk_aware/summarize_seeds.py` | Mean ± sd over seeds, paired tests and a figure from `evaluate.py`'s per-maze results |
+| `risk_aware/figures/` | Figures for the report and talk |
+| `risk_aware/report.tex` | The final report (IEEE format; `references.bib` next to it) |
 | `risk_aware/notebooks/experiments.ipynb` | The report's experiments (Parts 2–6) and the new sensors and estimate (Part 7) |
 | `tests/test_risk_aware.py` | Tests, including exact reproduction of the report's and the first training run's baselines |
 | `presentation/` | Talk draft and a plain-language explainer |
@@ -125,6 +128,93 @@ checkpoint's; τ is tuned per sensor on validation unless `--tau` is given.
 Writes `held_out_planners.csv` and `held_out_paths_example.png` next to the
 checkpoint.
 
+### Results over 3 seeds (Dec 6)
+
+Two settings, each trained with seeds 1234, 2026 and 4321 on an RTX 3060
+(PyTorch 2.5.1, 50 epochs, 6–12 s per epoch) and evaluated on a laptop CPU
+(PyTorch 1.12.1). Every run uses the best-validation checkpoint (epochs 38, 19,
+41 and 38, 34, 37). Both settings were chosen on validation; the test mazes were
+used once.
+
+| Setting | Sensors | Estimate | λ | τ (thresholded A\*) |
+|---|---|---|---|---|
+| Multi-look (the first run's setting) | multi-look 5% / 15% | per-cell | 200 | 0.01 / 0.03 |
+| Uniform + neighbours (both fixes of `presentation/explainer.md`) | uniform 5% / 15% | neighbours | 1000 | 0.05 / 0.05 |
+
+Collision-free paths out of 100 test mazes, with cells expanded in brackets.
+Risk-Aware Neural A\* (RANA) is the mean ± sd over seeds; the baselines do not
+depend on the seed.
+
+| Sensor | Thresholded A\* | Risk-Aware A\* | Pretrained Neural A\* | **RANA** |
+|---|---|---|---|---|
+| multi-look 5% | 96 (207) | 97 (216) | 91 (73) | **97** (79 ± 2) |
+| multi-look 15% | 69 (182) | 79 (293) | 64 (70) | **83 ± 2** (125 ± 3) |
+| uniform 5%, neighbours | 70 (189) | 93 (271) | 66 (62) | **93** (206 ± 2) |
+| uniform 15%, neighbours | 44 (145) | 65 (481) | 24 (61) | **66** (515 ± 1) |
+
+![Collision-free paths and cells expanded](figures/seeds_safety_and_search.png)
+
+Paired tests, per seed: mazes where only RANA / only the baseline finished
+safely, exact McNemar p.
+
+| Sensor | vs Thresholded A\* | vs Risk-Aware A\* | vs Pretrained Neural A\* |
+|---|---|---|---|
+| multi-look 5% | 1 vs 0 (p = 1) | 0 vs 0 | 6 vs 0 (p = 0.03) |
+| multi-look 15% | 13–16 vs 0–1 (p ≤ 0.001) | 5–7 vs 1–3 (p = 0.07–0.51) | 18–21 vs 0–1 (p < 0.001) |
+| uniform 5%, neighbours | 23 vs 0 (p < 10⁻⁶) | 0 vs 0 | 29 vs 2 (p < 10⁻⁶) |
+| uniform 15%, neighbours | 25 vs 3 (p < 10⁻⁴) | 2–3 vs 1–2 (p = 1) | 43 vs 1 (p < 10⁻¹¹) |
+
+- **Safety.** RANA is safer than thresholded A\* (3 of 4 sensors; a tie at
+  multi-look 5%) and than the pretrained Neural A\* (all 4, every seed). It ties
+  classical risk-aware A\*: the 83 vs 79 at multi-look 15% is not significant.
+- **Search effort.** With the multi-look sensor, RANA expands 2.3–2.7× fewer cells
+  than risk-aware A\* (79 vs 216, 125 vs 293), close to the pretrained Neural
+  A\*. With the neighbour estimate the saving mostly disappears (206 vs 271 at 5%)
+  or reverses (515 vs 481 at 15%).
+- **Path length.** On the mazes where both were safe, RANA's paths are 12–21%
+  longer than the true shortest path, against 4–18% for risk-aware A\*
+  (multi-look 15%: 1.19 vs 1.13; uniform 15%: 1.21 vs 1.18). Thresholded A\* is
+  within 2% of the shortest path when it is safe, but its average over all
+  mazes is below 1 because many of its paths cut through walls.
+
+**What the network adds** (`evaluate.py` runs the same search and risk cost with
+a constant in place of the network; safe, cells expanded):
+
+| Sensor | RANA | Constant 1 | Constant 0.25 |
+|---|---|---|---|
+| multi-look 5% | 97, 79 | 97, 189 | 95, 92 |
+| multi-look 15% | 83, 125 | 80, 273 | 79, 129 |
+| uniform 5%, neighbours | 93, 206 | 93, 273 | 93, 211 |
+| uniform 15%, neighbours | 66, 515 | 65, 546 | 65, 518 |
+
+With the multi-look sensor the network does the saving: it needs less than half
+the cells of a constant 1 at the same safety, and against a constant 0.25 it is
+slightly safer (97 / 83 vs 95 / 79) with as few or fewer cells. With the
+neighbour estimate a constant does as well. The reason is the size of the risk cost.
+Guidance is at most 1 per cell, while the risk cost of a truly free cell has a
+median of 0.0 / 0.75 (multi-look 5% / 15%, λ = 200) but 1.7 / 26 (uniform 5% /
+15% with neighbours, λ = 1000). When the risk cost is that large, the search is
+driven by it and the guidance cannot steer.
+
+```bash
+for seed in 1234 2026 4321; do
+  python risk_aware/train.py --seed $seed --out-dir model/risk_aware/ml-s$seed
+  python risk_aware/train.py --sensors uniform --estimator neighbours --risk-weight 1000 \
+      --seed $seed --out-dir model/risk_aware/uni-nb-s$seed
+done
+for run in model/risk_aware/{ml,uni-nb}-s*; do
+  python risk_aware/evaluate.py --checkpoint $run/best.pt > $run/eval.log
+done
+python risk_aware/summarize_seeds.py model/risk_aware/{ml,uni-nb}-s* \
+    --figure risk_aware/figures/seeds_safety_and_search.png
+```
+
+The runs (checkpoints, logs, `eval.log`, per-maze results) are in the bucket under
+`experiments/20261206-061123-ml-s1234`, `20261206-061732-ml-s2026`,
+`20261206-064829-ml-s4321-resumed` (resumed after an interruption; resuming is
+exact), `20261206-074742-uni-nb-s1234`, `20261206-075554-uni-nb-s2026` and
+`20261206-080607-uni-nb-s4321`.
+
 ### First training run (Dec 5)
 
 Settings: multi-look sensors, per-cell estimate, λ = 200, seed 1234, PyTorch
@@ -152,7 +242,7 @@ not in the repository). Out of 100 test mazes:
   between 59% and 88% (5% noise) and 43% and 68% (15%). The default model stayed
   within 94–97% and 71–74%.
 - A second seed (2026, best epoch 36) gave 97 / 82 safe, paths 39.3 / 40.8, 79 /
-  122 cells expanded. Report the mean over 2–3 seeds.
+  122 cells expanded. The 3-seed results above supersede this run.
 
 How this run relates to the code here: the integrated code reproduces that
 run's validation and test maps, first-epoch training data and targets, initial
