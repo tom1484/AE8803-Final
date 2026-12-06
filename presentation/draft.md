@@ -2,6 +2,14 @@
 
 ## ⚠ Core issue: two simplifications leave risk-aware planning nothing to work with
 
+> **Bottom line (Dec 5):** risk-aware A* beats a tuned threshold only when both
+> problems are fixed. It needs probabilities that use neighbouring readings, and
+> it needs a planner that prices those probabilities instead of thresholding
+> them. With both fixes it reaches 93 vs 71 collision-free at 5% noise and 65 vs
+> 42 at 15% (held-out, out of 100), at the cost of paths about 11% longer than
+> the true shortest path. Fixing either problem alone gives nothing. See
+> "Combined experiment" below.
+
 The current setup (report Section V.A, notebook cells 13–17) makes two
 simplifications. The report states both but never justifies them, and both
 depart from its own formulation:
@@ -45,14 +53,10 @@ to cell.
   a line of wall readings, while truly free cells sit in open space. On the 5%
   test mazes, 45% of truly free cells read as free have no neighbour read as
   occupied; for missed walls the figure is 0%.
-- **Quick check** (scratch experiment, not yet in the notebook; see
-  `presentation/context_check.py`): the sensor and the held-out mazes stay the
-  same. The only change is that q also uses how many of a cell's 8 neighbours
-  read as occupied, with the counts fitted on the validation mazes. Risk-aware
-  A* then gets 80/100 collision-free at 5% noise and 63/100 at 15%, against 71
-  and 42 before. Paths are 2.0 and 3.3 grid units longer. Thresholding that same
-  q does not help (70 and 40). Caveats: one noise draw, and λ = 100 was the
-  largest value tried, with validation still improving.
+- **Fix tested (Dec 5):** a probability that also uses how many of a cell's 8
+  neighbours read as occupied, counted on the training mazes. **Result: it works
+  with risk-aware A*.** See "Combined experiment" below. This supersedes the
+  scratch check in `presentation/context_check.py`.
 - This is where learning naturally fits: a CNN estimates P(wall | neighbourhood)
   and passes it to a classical risk-aware planner.
 
@@ -101,18 +105,92 @@ Findings:
    paths. It was also no faster on a single CPU thread here (about 3.2 vs 3.3 ms
    per maze).
 
-**Next:** combine the range-limited sensor with a probability that uses
-neighbouring cells (the Problem 2 fix). Train Risk-Aware Neural A* on this
-sensor's maps; its CNN sees neighbouring cells, so it is the method most likely
-to benefit.
+### Combined experiment (Dec 5): both fixes together
+
+Code: `scripts/eval_sensors.py` and `src/neural_astar/utils/neighbour_posterior.py`.
+Outputs go to `outputs/sensors/`; the script runs in about 75 s on CPU.
+
+- **Setup:** every sensor is paired with both estimators, on identical readings.
+  The per-cell estimator is the report's rule. The neighbours estimator gives
+  P(wall | own reading, flip-rate bin, number of the 8 neighbours read as
+  occupied), counted on the 800 training mazes. τ and λ are tuned per sensor
+  and estimator on validation, then each planner runs once on the 100 held-out
+  mazes.
+- **Reproduction check:** the uniform-sensor maps are identical to the
+  notebook's, and the per-cell rows reproduce the report (71/42 for the
+  threshold).
+
+Collision-free paths on the held-out mazes (out of 100):
+
+| Sensor | Threshold, per-cell | Risk-aware, per-cell | Threshold, neighbours | **Risk-aware, neighbours** | Neural A*, neighbours |
+|---|---|---|---|---|---|
+| uniform 5% | 71 | 70 | 70 | **93** | 66 |
+| uniform 15% | 42 | 41 | 44 | **65** | 24 |
+| R = 12 | 32 | 28 | 31 | **41** | 20 |
+| R = 8 | 23 | 15 | 20 | 20 | 16 |
+| full view | 41 | 38 | 44 | **61** | 35 |
+
+Paired comparison of risk-aware with neighbours against the tuned threshold
+with per-cell probabilities, on the same mazes. Wins and losses count mazes
+where one planner reached the goal safely and the other did not:
+
+| Sensor | Wins / losses | Exact two-sided p (McNemar) |
+|---|---|---|
+| uniform 5% | 22 / 0 | < 10⁻⁶ |
+| uniform 15% | 25 / 2 | ≈ 10⁻⁵ |
+| full view | 23 / 3 | ≈ 10⁻⁴ |
+| R = 12 | 14 / 5 | 0.06 |
+| R = 8 | 8 / 11 | 0.65 |
+
+Findings:
+
+1. **Both ingredients are needed.** Better probabilities with a threshold give
+   nothing (70, 44, 31, 20, 44). Risk-aware cost with per-cell probabilities
+   gives nothing either. Only the combination wins.
+2. **Why thresholding the better probabilities fails:** a missed wall now gets
+   q ≈ 0.03–0.04 instead of the same value as a free cell. That is still far too
+   low to block without also blocking free cells next to walls, which share
+   similar neighbourhoods. A graded cost instead lets the planner prefer routes
+   whose cells are collectively safer.
+3. **The estimator itself is better** on every sensor (lower log-loss). Missed
+   walls get 2–5× the probability of truly free cells (for example 0.029 vs
+   0.006 at uniform 5%). The per-cell rule gives them the same value.
+4. **The cost:** paths are 11–12% longer than the true shortest path. The
+   threshold's paths are 3–11% shorter than it, because they cut through walls.
+   The search expands 2–5× more cells (271–719 vs 140–190), at about 1–2 ms per
+   maze.
+5. **R = 8 shows no gain.** About 61% of each maze is unseen, most collisions
+   hit unseen walls, and neighbours carry no information there. One-shot plans
+   cannot avoid walls nobody has seen; that would need replanning.
+6. **Pretrained Neural A* does not benefit.** It plans on a thresholded map, so
+   it inherits the threshold's limitation.
+
+Caveats:
+- λ = 1000 is the largest value tried and was selected for three sensors.
+- One noise draw per maze.
+- The range-sensor settings (3 viewpoints, R = 8/12, 2–20% noise) are our own
+  choices.
+- The neighbour estimator is a counted lookup table (a simple learned baseline),
+  not a neural network.
+
+**What this means for Risk-Aware Neural A\*:**
+- Train and evaluate it on these sensors, with the raw readings or Q plus the
+  observed mask as input.
+- The baseline it must beat is now risk-aware A* with neighbour-based
+  probabilities: 93 / 65 / 41 / 20 / 61. The per-cell threshold is no longer
+  the bar.
+- A CNN encoder could learn a richer version of the neighbour table, which is
+  the natural "learning inside a classical method" story.
 
 ### Consequence for this draft
 
-Two statements below are wrong as written. Slide 4 says "no planner can tell
-them apart", and slide 5 says Risk-Aware Neural A* is expected to "match" Neural
-A*'s safety. A CNN encoder sees neighbouring cells, so it could beat
-thresholding even with the current sensor. Revise slides 4–6 after the
-range-limited sensor experiment.
+Slides 4–6 should be rebuilt around this 2×2 result: sensor fix × estimator fix
+× planner. The current slide 4 claim "no planner can tell them apart" is wrong.
+The slide 5 expectation that Risk-Aware Neural A* would "match" Neural A* is
+also outdated; the right comparison is against the risk-aware-with-neighbours
+baseline. Qualitative figure for the talk: `outputs/sensors/example_full_view.png`
+(per-cell probabilities vs neighbour-based probabilities, with the risk-aware
+path on each).
 
 ---
 

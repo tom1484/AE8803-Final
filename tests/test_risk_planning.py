@@ -161,3 +161,30 @@ def test_full_view_sensor_sees_everything_with_capped_noise():
     reading = range_limited_sensor(truth, (0, 0), (31, 31), rng, config)
     assert reading.observed.all()
     assert np.isclose(np.nanmax(reading.eta), config.eta_far)
+
+
+def test_neighbour_posterior_flags_gaps_in_walls():
+    from neural_astar.utils.neighbour_posterior import NeighbourPosterior
+
+    def maze_like():
+        truth = np.zeros((32, 32), dtype=bool)
+        truth[::4, :] = True  # horizontal wall lines
+        truth[0, 0] = truth[31, 31] = False
+        return truth
+
+    rng = np.random.default_rng(5)
+    train = [maze_like() for _ in range(50)]
+    readings = [uniform_flip_sensor(t, (0, 0), (31, 31), rng, 0.1) for t in train]
+    model = NeighbourPosterior(prior=0.25).fit(readings, train)
+
+    truth = maze_like()
+    reading = uniform_flip_sensor(truth, (0, 0), (31, 31), rng, 0.1)
+    q = model.predict(reading, (0, 0), (31, 31))
+    read_free = ~reading.observed_occupied
+    read_free[0, 0] = read_free[31, 31] = False  # endpoints are fixed at q = 0
+    missed_walls = q[read_free & truth].mean()
+    free_cells = q[read_free & ~truth].mean()
+    # Per-cell Bayes gives both groups the same q; neighbours separate them.
+    assert np.isclose(reading.q[read_free & truth].mean(), reading.q[read_free & ~truth].mean())
+    assert missed_walls > 1.5 * free_cells
+    assert np.all((q >= 0) & (q < 1))
