@@ -1,3 +1,6 @@
 [submodule "planning-datasets"]
 	path = planning-datasets
 	url = https://github.com/omron-sinicx/planning-datasets
+[submodule "infra/ml-infra"]
+	path = infra/ml-infra
+	url = git@github.com:tom1484/ml-infra.git

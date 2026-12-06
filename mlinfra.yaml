@@ -3,6 +3,9 @@
 # Every key and its default: `gpu config`, and docs/CONFIG.md in the ml-infra repo.
 # How this project trains on it: risk_aware/README.md, "Training on a rented GPU".
 project: ae8803-final
+# The ml-infra version this project runs: a git submodule. Any installed `gpu` hands over
+# to it inside this repo, and it is never synced to instances.
+ml_infra: infra/ml-infra
 
 image:
   # Stock PyTorch 2.5.1 / CUDA 12.1 / Python 3.11 image, pinned by digest. Tools it lacks

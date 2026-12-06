@@ -21,7 +21,7 @@ without driving into a true wall.
 ## Setup
 
 ```bash
-git submodule update --init      # planning-datasets
+git submodule update --init planning-datasets
 pip install -e ".[dev]"          # PyTorch 1.12.1, as the repo pins
 pytest tests/                    # about 10 s
 ```
@@ -161,11 +161,16 @@ above (tested). The trained-model rows have not been re-run here.
 
 ### Training on a rented GPU (ml-infra)
 
-The repo is set up for ml-infra (the `gpu` command, from `~/Git/ml-infra`): disposable
-Vast.ai instances, code sync, training in tmux, checkpoints in Google Cloud Storage. The files: `mlinfra.yaml` (settings), `infra/init.sh` (instance
-setup), `infra/requirements.txt`, `infra/check.sh` (a one-epoch CUDA test inside
-`gpu-check`) and `.syncignore`.
+The repo is set up for ml-infra (the `gpu` command): disposable Vast.ai instances, code
+sync, training in tmux, checkpoints in Google Cloud Storage. The files: `mlinfra.yaml`
+(settings), `infra/init.sh` (instance setup), `infra/requirements.txt`, `infra/check.sh`
+(a one-epoch CUDA test inside `gpu-check`) and `.syncignore`.
 
+- **ml-infra version.** ml-infra is pinned as a submodule, `infra/ml-infra` (a private
+  repo: ask for access). Get it with `git submodule update --init infra/ml-infra`, and
+  install `gpu` once with `uv tool install --editable infra/ml-infra`. Inside this repo
+  any installed `gpu` runs the pinned copy (`gpu doctor` shows which). To update the
+  pin: `git -C infra/ml-infra pull`, test, then commit `infra/ml-infra`.
 - **Accounts.** Instances bill the synesthesia Vast team (key in
   `~/.config/mlinfra/vast-synesthesia.key`). Checkpoints go to the synesthesia bucket
   under this project's own prefix, `gs://dml-final-512920-mlinfra/ae8803-final/`.
