@@ -1,0 +1,383 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\title{
+Risk-Aware Neural A* for Path Planning with Probabilistic Maps
+}
+
+\author{
+\IEEEauthorblockN{
+Hsuan-Pin Chen, Yerin Kim, Chu-Rong Chen, Joshua Alexander Pike
+}
+\IEEEauthorblockA{
+Team Pathfinders \\
+Georgia Institute of Technology
+}
+}
+
+\maketitle
+
+\section{Problem and Motivation}
+
+Reliable path planning is challenging in environments with uncertain obstacle information. Traditional A* relies on binary occupancy maps, which may lead to unsafe paths under perception uncertainty.
+Yonetani et al.~\cite{yonetani2021} introduced Neural A*, combining convolutional neural networks with differentiable A* search to improve search efficiency. However, the original framework does not explicitly consider collision risk arising from uncertain occupancy.
+
+We propose Risk-Aware Neural A, which incorporates probabilistic occupancy maps and risk-sensitive path costs. By training with risk-aware reference paths, our method aims to reduce collision risk while maintaining efficient path planning.
+
+
+\section{Proposed approach}
+We use a probabilistic occupancy grid map $Q$, where each cell $i$ stores
+the local probability of collision risk $q_i$.
+Standard A* and Neural A* converts each cell probability $q_i$ into a
+binary obstacle map using threshold $\tau$, where we sweep $\tau$ over a predefined range.
+Risk-aware methods use the probabilities $q_i$ directly instead of
+thresholding them. For each cell, define the additive risk cost
+$r_i=-\log(1-q_i)$. The path objective is
+\[
+J(P)=L(P)+\lambda\sum_{i\in P}r_i,
+\]
+where $L(P)$ is path length and $\lambda$ controls the trade-off between
+length and risk.
+% Its encoder and
+% search-based structure remain the same as standard Neural A*.
+
+% \subsection{Problem setting}
+Let $G=(V,E)$ be a two-dimensional grid graph, and let
+$M_i\in\{0,1\}$ denote whether cell $i$ in the ground-truth map is
+occupied. A simulated sensor produces an observation $Z$ with
+uncertainty level $\eta$. The probabilistic map given to the planner is
+$Q=(q_i)$, where $q_i=P(M_i=1\mid Z)$.
+Each planning instance has a start cell $s$ and a goal cell $g$, and a path $P$ is a sequence of adjacent cells
+from $s$ to $g$. All planners receive only $Q$, $s$, and $g$. 
+% Assuming cell occupancies are independent, the path's collision probability is
+% \[
+% p_{\mathrm{col}}(P)=1-\prod_{i\in P}(1-q_i),
+% \]
+% and $\sum_{i\in P}-\log(1-q_i)=-\log(1-p_{\mathrm{col}}(P))$ is its
+% additive risk cost.
+
+% \subsection{Methods}
+% We compare four methods:
+
+% \begin{itemize}
+%     \item \textbf{A*:} Threshold $Q$ into a binary map. A cell is treated
+%     as occupied if $q_i \geq \tau$. We sweep $\tau$ over a predefined
+%     range instead of fixing it at $0.5$, then find a shortest path.
+
+%     \item \textbf{Risk-Aware A*:} Use the probabilities directly. Define
+%     the cell risk as $r_i=-\log(1-q_i)$ and minimize
+%     \[
+%     J(P)=L(P)+\lambda\sum_{i\in P}r_i,
+%     \]
+%     where $L(P)$ is path length and $\lambda$ controls the trade-off
+%     between path length and risk.
+
+%     \item \textbf{Neural A*:} Use the probabilistic map as input to the
+%     encoder, but train toward shortest-path targets generated from the
+%     thresholded map using $\tau$.
+
+%     \item \textbf{Risk-Aware Neural A*:} Use the same Neural A*
+%     architecture and probabilistic-map input, but train toward
+%     risk-aware targets generated using $J(P)$.
+% \end{itemize}
+
+% For both Neural A* methods, the encoder predicts a guidance map and differentiable A* performs the search; the network does not generate the path directly. Cell occupancies are assumed to be independent when calculating cumulative path risk.
+
+\section{Expected results and experimental design}
+
+% \subsection{Experimental Setup}
+
+We will evaluate the four proposed methods on 2D grid maps with different obstacle configurations, following the experimental settings of Neural A*~\cite{yonetani2021}. Binary ground-truth maps will be used to generate probabilistic occupancy maps by simulating noisy and incomplete sensor observations at different uncertainty levels $\eta$. The occupancy threshold $\tau$ and risk weight $\lambda$ will be swept over predefined ranges, with model configurations selected using validation performance.
+
+% For a fair comparison, both Neural A* variants will use the same encoder architecture and training settings, differing only in their training targets and search costs.
+
+% The occupancy threshold $\tau$ and risk weight $\lambda$ will be swept over predefined ranges, with model configurations selected using validation performance.
+
+% Start and goal locations will be randomly sampled from connected free regions, with sufficient separation to avoid trivial planning problems.
+
+% The dataset will be divided into training, validation, and test sets with distinct map layouts. All methods will be evaluated on identical planning instances.
+
+% For a fair comparison, both Neural A* variants will use the same encoder architecture and training settings, differing only in their training targets and search costs. The occupancy threshold $\tau$ and risk weight $\lambda$ will be swept over predefined ranges, with model configurations selected using validation performance.
+
+% \subsection{Evaluation Metrics}
+
+We will evaluate the methods using the following metrics:
+
+\begin{itemize}
+    \item \textbf{Collision rate:} The percentage of planned paths that intersect occupied cells in the ground-truth binary map.
+    % measuring actual planning safety.s
+
+    \item \textbf{Path length:} The total length of the planned path.
+    % measuring the additional travel distance required to reduce risk.
+
+    \item \textbf{Path cost:} The risk-aware objective $J(P)$.
+    % compared against the optimal cost obtained from Risk-Aware A* under the same $\lambda$.
+
+    \item \textbf{Search efficiency:} The number of expanded nodes and computation time required to find a path.
+    % following the evaluation of the original Neural A* paper.
+\end{itemize}
+
+% \subsection{Expected Results}
+
+We expect risk-aware methods to achieve lower collision rates than their threshold-based counterparts, particularly as map uncertainty increases. This improvement may come at the expense of longer paths, reflecting the trade-off controlled by $\lambda$. Finally, we will analyze how collision rate, path length, and search efficiency vary with uncertainty level $\eta$ and risk weight $\lambda$.
+
+% These experiments will help determine whether learned search guidance can improve computational efficiency without significantly compromising planning safety.
+
+\section{Milestones and Roles}
+
+\textbf{M0 (Oct 16 to 26).} Each member independently reproduces one
+published Neural A* result. The team then implements Stream A jointly
+so that the probabilistic map representation $Q$ is fixed and shared
+before any downstream work begins. \emph{All members.}
+
+\textbf{M1 (Oct 27 to Nov 9).} Classical baselines: thresholded A* with
+$\tau$ swept, Risk-Aware A* with $\lambda$ swept, and the evaluation
+harness. This half of the study yields collision rate versus path
+length curves before any training starts. \emph{Yerin Kim}
+
+\textbf{M2 (Nov 10 to 23).} Learning: encoder modified to accept $Q$
+directly, risk-aware training targets generated from the ground-truth
+map, and both neural variants trained. \emph{Hsuan-Pin Chen, Chu-Rong Chen}
+
+\textbf{M3 (Nov 24 to 30).} Full evaluation of all four methods across
+uncertainty levels $\eta$, with $\tau$ and $\lambda$ sweeps and CPU and
+GPU timing. \emph{Joshua Pike}
+
+\textbf{M4 (Dec 1 to 16).} Presentation and final report; each member
+writes the section corresponding to their workstream.
+\emph{All members.}
+
+Nov 23 is a fixed decision point. If all four methods are not running
+end to end by that date, we fall back to an evaluation-only study using
+pretrained weights on thresholded maps, in which case the classical
+comparison and the timing study remain the primary results. All members will work on all sections, names attached to milestones dictate who takes lead.
+
+
+\newpage
+
+\section{Classical Planner Comparison}
+\label{sec:classical-comparison}
+
+\subsection{Planning Methods and Evaluation}
+\label{sec:classical-methods}
+
+We compared Thresholded A* and Risk-Aware A* on probabilistic
+occupancy grids. For each maze and sensor noise level, both planners
+received the same occupancy grid $Q$ and start--goal pair.
+
+Thresholded A* served as the classical baseline. The original
+Neural A* study used standard A* on binary occupancy maps
+\cite{yonetani2021}. To apply standard A* to probabilistic inputs,
+we converted $Q$ to a binary map by blocking each cell with
+occupancy probability $q_i \geq \tau$. Standard A* then minimized
+geometric path length over the passable cells.
+
+Risk-Aware A* used the occupancy probabilities directly in its path
+cost. It treated cells with $q_i=1$ as impassable and minimized
+\[
+    J(P) = L(P) + \lambda \sum_{i \in P \setminus \{s\}}
+    [-\log(1-q_i)],
+\]
+where $L(P)$ is geometric path length and $s$ is the start cell.
+Both planners used eight-neighbor movement with orthogonal step
+costs of $1$ and diagonal step costs of $\sqrt{2}$. The comparison
+measures whether retaining occupancy probabilities in the path
+cost improves collision-free completion and how it affects travel
+distance.
+
+We simulated noisy sensor readings by independently flipping each
+cell's ground-truth occupancy value with probability 5\% or 15\%.
+We converted the resulting readings to occupancy probabilities
+using Bayes' rule with a fixed occupancy prior of 0.25. We modeled
+the start and goal as known free by setting their occupancy
+probabilities to zero.
+
+A returned path counted as a collision if it contained an occupied
+cell in the ground-truth map. We computed collision rate among
+returned paths and collision-free completion over all planning
+attempts. Mean path length was computed over returned paths.
+
+\subsection{Validation Pilot}
+\label{sec:classical-pilot}
+
+We first compared the planners on 16 validation mazes at each
+sensor flip rate. Table~\ref{tab:classical-pilot} reports selected
+configurations at both noise levels, and
+Fig.~\ref{fig:classical-pilot} shows the collision rate and mean
+path length across configurations that returned paths.
+
+\begin{table}[t]
+    \centering
+    \caption{Selected pilot results on 16 validation mazes per
+    sensor flip rate. Length is the mean over returned paths,
+    in grid units.}
+    \label{tab:classical-pilot}
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabular}{@{}llccc@{}}
+        \hline
+        Noise & Planner & Found & Collision-free & Length \\
+        \hline
+        5\%  & Thresholded ($\tau=0.50$) & 16/16 & 9/16 & 33.77 \\
+        5\%  & Risk-Aware ($\lambda=5$)  & 16/16 & 8/16 & 32.87 \\
+        5\%  & Risk-Aware ($\lambda=20$) & 16/16 & 9/16 & 33.77 \\
+        \hline
+        15\% & Thresholded ($\tau=0.50$) & 16/16 & 2/16 & 31.07 \\
+        15\% & Risk-Aware ($\lambda=5$)  & 16/16 & 3/16 & 30.52 \\
+        15\% & Risk-Aware ($\lambda=20$) & 16/16 & 2/16 & 31.11 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+At $\lambda=5$, Risk-Aware A* had a shorter mean path length at
+both noise levels. It completed one fewer route without collision
+at 5\% noise and one more at 15\% noise than Thresholded A* at
+$\tau=0.50$. At $\lambda=20$, the two planners had equal collision-free
+completion counts at both noise levels.
+
+The thresholds $\tau=0.40$ and $\tau=0.50$ produced identical
+passability maps under the simulated sensor model. At
+$\tau=0.005$, Thresholded A* returned no paths at either noise
+level. Collision-free completion was therefore zero and collision
+rate was undefined.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.85\textwidth]{graph1.png}
+    \caption{Validation pilot collision rate among returned paths
+    versus mean path length at sensor flip rates of 5\% and 15\%.
+    Each point represents a planner configuration. Points with
+    identical values overlap. Configurations that returned no paths
+    are omitted.}
+    \label{fig:classical-pilot}
+\end{figure*}
+
+\subsection{Held-Out Classical Evaluation}
+\label{sec:classical-test}
+
+We selected one configuration per planner using the full 100-maze
+validation split. We evaluated thresholds
+$\tau \in \{0.005, 0.40, 0.50\}$ and risk weights
+$\lambda \in \{0, 5, 10, 12, 20\}$. We maximized mean collision-free
+completion across the two sensor flip rates and used shorter mean
+path length to break ties. Thresholds $\tau=0.40$ and $\tau=0.50$
+tied on both metrics, so we selected the smaller threshold. The
+selected risk weight was $\lambda=12$.
+
+We fixed these settings and evaluated both planners on the same
+100 held-out mazes at each sensor flip rate, using the same
+start--goal pair and sensor realization for both planners on each
+instance. Table~\ref{tab:classical-test} reports the results.
+
+\begin{table}[t]
+    \centering
+    \caption{Held-out results. Both planners returned paths on
+    all 100 attempts at each sensor flip rate. Length is the mean
+    over returned paths, in grid units.}
+    \label{tab:classical-test}
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabular}{@{}llccc@{}}
+        \hline
+        Noise & Planner & Collided & Collision-free & Length \\
+        \hline
+        5\%  & Thresholded A* & 29/100 & 71/100 & 33.62 \\
+        5\%  & Risk-Aware A*  & 31/100 & 69/100 & 33.38 \\
+        \hline
+        15\% & Thresholded A* & 58/100 & 42/100 & 31.59 \\
+        15\% & Risk-Aware A*  & 58/100 & 42/100 & 31.60 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+At 5\% sensor noise, Risk-Aware A* completed two fewer routes
+without collision than Thresholded A*, and its mean path length
+was 0.24 grid units shorter. At 15\% sensor noise, both planners
+completed 42 of 100 routes without collision, and their mean
+path lengths differed by 0.01 grid units. Under the tested sensor
+model and validation-selected settings, the risk penalty did not
+improve collision-free completion on the held-out mazes.
+
+\subsection{Pretrained Neural A* Evaluation}
+\label{sec:pretrained-neural}
+
+We compared the pretrained Neural A* checkpoint with the Vanilla A*
+implementation provided by Yonetani et al.~\cite{yonetani2021}.
+Both planners received the same 100 held-out mazes and start--goal
+pairs at each sensor flip rate. We converted each probabilistic map
+to a binary passability map using the validation-selected threshold
+$\tau=0.40$. We counted visited cells from the search history and
+measured mean CPU runtime per batch of ten mazes after warm-up.
+Neural A* timing included the encoder and search.
+
+\begin{table}[t]
+    \centering
+    \caption{Held-out results for the authors' planners. Both
+    returned paths on all 100 attempts at each noise level.
+    Visited cells are averaged per maze, and runtime is averaged
+    per batch of ten mazes.}
+    \label{tab:pretrained-neural}
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabular}{@{}llccc@{}}
+        \hline
+        Noise & Planner & Collision-free & Visited & ms/batch \\
+        \hline
+        5\%  & Vanilla A* & 56/100 & 127.5 & 70.11 \\
+        5\%  & Neural A*  & 69/100 & 62.9  & 53.19 \\
+        \hline
+        15\% & Vanilla A* & 33/100 & 88.7 & 44.73 \\
+        15\% & Neural A*  & 23/100 & 49.3 & 38.25 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+As shown in Table~\ref{tab:pretrained-neural}, pretrained Neural A*
+visited about 51\% fewer cells at 5\% sensor noise and 44\% fewer
+cells at 15\% noise. It also had lower measured CPU runtime at both
+noise levels. At 5\% noise, Neural A* completed 13 more routes
+without collision than Vanilla A*. At 15\% noise, it completed
+10 fewer. The reduction in search effort therefore held at both
+tested noise levels, while the collision-free completion advantage
+was limited to the 5\% noise condition.
+
+This evaluation used the supplied checkpoint on thresholded maps.
+The proposed Risk-Aware Neural A* variant was unevaluated.
+
+\section{Conclusion}
+
+We evaluated path planning under simulated occupancy uncertainty
+using two classical planners and a pretrained Neural A* comparison.
+On 100 held-out mazes per sensor noise level, Risk-Aware A*
+completed 69 collision-free routes at 5\% noise, compared with
+71 for Thresholded A*. At 15\% noise, both completed 42
+collision-free routes. Under the tested sensor model and
+validation-selected settings, the explicit risk penalty did not
+improve collision-free completion.
+
+In a separate comparison on thresholded maps, pretrained Neural A*
+visited about 51\% fewer cells at 5\% sensor noise and 44\% fewer
+at 15\% noise than the authors' Vanilla A*. It also had lower
+measured CPU runtime at both noise levels. Collision-free completion
+was higher for Neural A* at 5\% noise and lower at 15\% noise.
+
+The evaluation used simulated cell-wise sensor noise and a supplied
+Neural A* checkpoint. The proposed Risk-Aware Neural A* variant
+remains unevaluated.
+
+\clearpage
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
+
