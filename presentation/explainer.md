@@ -1,6 +1,6 @@
 # Why risk-aware planning didn't help at first, and how we fixed it
 
-Numbers come from `scripts/eval_sensors.py` (test mazes, seed 43); see the
+Numbers come from `risk_aware/eval_sensors.py` (test mazes, seed 43); see the
 "Combined experiment" section of `draft.md` for details.
 
 ## How the planner sees the maze
@@ -68,8 +68,8 @@ hitting a wall:
 | Same noise everywhere, 5% | 71 | 70 | 70 | **93** |
 | Same noise everywhere, 15% | 42 | 41 | 44 | **65** |
 | Noise grows with distance, sees whole maze | 41 | 38 | 44 | **61** |
-| Noise grows with distance, sees 12 cells | 32 | 28 | 31 | **41** |
-| Noise grows with distance, sees 8 cells | 23 | 15 | 20 | 20 |
+| Noise grows with distance, sees 12 cells | 32 | 29 | 31 | **41** |
+| Noise grows with distance, sees 8 cells | 23 | 17 | 20 | 19 |
 
 ## What this means
 

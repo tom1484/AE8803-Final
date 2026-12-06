@@ -12,7 +12,8 @@
 > alone (the range-limited sensor) also gives nothing. That sensor adds realism,
 > and with short range it limits the gain. See "Combined experiment" below.
 
-The current setup (report Section V.A, notebook cells 13–17) makes two
+The current setup (report Section V.A; Parts 3–6 of
+`risk_aware/notebooks/experiments.ipynb`) makes two
 simplifications. The report states both but never justifies them, and both
 depart from its own formulation:
 
@@ -64,9 +65,9 @@ to cell.
 
 ### Range-limited sensor experiment (Dec 5)
 
-Code: `src/neural_astar/utils/sensor.py`, `src/neural_astar/planner/risk_astar.py`,
-and `scripts/eval_range_sensor.py`. Outputs go to `outputs/range_sensor/`.
-Tests are in `tests/test_risk_planning.py`; they also reproduce the notebook's
+Code: `src/neural_astar/risk_aware/` (`sensors.py`, `search.py`); the numbers
+below are the per-cell rows of `risk_aware/eval_sensors.py`. Tests are in
+`tests/test_risk_aware.py`; they also reproduce the report notebook's
 71/69/42/42 numbers.
 
 - **Sensor:** scans from 3 viewpoints, the start plus 2 random free cells. The
@@ -82,8 +83,8 @@ Collision-free paths on the held-out mazes (out of 100):
 
 | Condition | Share of cells seen | Thresholded A* | Risk-Aware A* | Neural A* | Vanilla A* (reference) |
 |---|---|---|---|---|---|
-| R = 12 | 64% | **32** (τ=0.15) | 28 (λ=50) | 22 | 25 |
-| R = 8 | 39% | **23** | 15 | 13 | 21 |
+| R = 12 | 64% | **32** (τ=0.15) | 29 (λ=20) | 22 | 25 |
+| R = 8 | 39% | **23** | 17 | 13 | 21 |
 | Full view | 100% | **41** (τ=0.03) | 38 (λ=10) | 23 | 31 |
 
 Findings:
@@ -109,8 +110,8 @@ Findings:
 
 ### Combined experiment (Dec 5): both fixes together
 
-Code: `scripts/eval_sensors.py` and `src/neural_astar/utils/neighbour_posterior.py`.
-Outputs go to `outputs/sensors/`; the script runs in about 75 s on CPU.
+Code: `risk_aware/eval_sensors.py` and `src/neural_astar/risk_aware/estimators.py`.
+Outputs go to `outputs/sensors/`; the script runs in about 2 minutes on CPU.
 
 - **Setup:** every sensor is paired with both estimators, on identical readings.
   The per-cell estimator is the report's rule. The neighbours estimator gives
@@ -128,8 +129,8 @@ Collision-free paths on the held-out mazes (out of 100):
 |---|---|---|---|---|---|
 | uniform 5% | 71 | 70 | 70 | **93** | 66 |
 | uniform 15% | 42 | 41 | 44 | **65** | 24 |
-| R = 12 | 32 | 28 | 31 | **41** | 20 |
-| R = 8 | 23 | 15 | 20 | 20 | 16 |
+| R = 12 | 32 | 29 | 31 | **41** | 20 |
+| R = 8 | 23 | 17 | 20 | 19 | 16 |
 | full view | 41 | 38 | 44 | **61** | 35 |
 
 Paired comparison of risk-aware with neighbours against the tuned threshold
@@ -142,7 +143,7 @@ where one planner reached the goal safely and the other did not:
 | uniform 15% | 25 / 2 | ≈ 10⁻⁵ |
 | full view | 23 / 3 | ≈ 10⁻⁴ |
 | R = 12 | 14 / 5 | 0.06 |
-| R = 8 | 8 / 11 | 0.65 |
+| R = 8 | 7 / 11 | 0.48 |
 
 Findings:
 
@@ -179,7 +180,7 @@ Caveats:
 - Train and evaluate it on these sensors, with the raw readings or Q plus the
   observed mask as input.
 - The baseline it must beat is now risk-aware A* with neighbour-based
-  probabilities: 93 / 65 / 41 / 20 / 61. The per-cell threshold is no longer
+  probabilities: 93 / 65 / 41 / 19 / 61. The per-cell threshold is no longer
   the bar.
 - A CNN encoder could learn a richer version of the neighbour table, which is
   the natural "learning inside a classical method" story.

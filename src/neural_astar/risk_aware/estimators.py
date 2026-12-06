@@ -2,13 +2,13 @@
 
 The per-cell Bayes rule computes P(M_i | Z_i) from cell i's own reading, so a
 wall misread as free looks exactly like a free cell. In mazes, walls are
-lines, so a free reading in the middle of a line of occupied readings is
+lines, so a free reading in the middle of a line of wall readings is
 suspicious. This estimator approximates P(M_i | Z) with
 
-    P(wall | own reading, flip-rate bin, # of 8 neighbours read occupied)
+    P(wall | own reading, flip-rate bin, # of 8 neighbours read as wall)
 
 counted on training mazes (one table per sensor). The map border counts as
-occupied. Unseen cells form their own reading state.
+wall. Unseen cells form their own reading state.
 """
 
 from __future__ import annotations
@@ -17,12 +17,12 @@ from typing import Iterable, Tuple
 
 import numpy as np
 
-from .sensor import SensorReading
+from .sensors import SensorReading
 
 ETA_EDGES = (0.08, 0.14)  # flip-rate bins for seen cells: <8%, 8-14%, >=14%
 N_ETA_BINS = len(ETA_EDGES) + 1
-N_STATES = 1 + 2 * N_ETA_BINS  # unseen, seen-free x bins, seen-occupied x bins
-N_FEATURES = N_STATES * 9  # times k = 0..8 occupied neighbours
+N_STATES = 1 + 2 * N_ETA_BINS  # unseen, seen-free x bins, seen-wall x bins
+N_FEATURES = N_STATES * 9  # times k = 0..8 neighbours read as wall
 
 
 def occupied_neighbour_count(observed_occupied: np.ndarray) -> np.ndarray:
@@ -48,7 +48,9 @@ def neighbour_features(reading: SensorReading) -> np.ndarray:
     return state * 9 + k
 
 
-class NeighbourPosterior:
+class NeighbourEstimate:
+    """Lookup table P(wall | neighbour features), counted on training mazes."""
+
     def __init__(self, prior: float, strength: float = 2.0):
         self.prior = prior
         self.strength = strength  # pseudo-counts pulling sparse bins to the prior
@@ -57,7 +59,7 @@ class NeighbourPosterior:
 
     def fit(
         self, readings: Iterable[SensorReading], truths: Iterable[np.ndarray]
-    ) -> "NeighbourPosterior":
+    ) -> "NeighbourEstimate":
         walls = np.zeros(N_FEATURES)
         totals = np.zeros(N_FEATURES)
         for reading, truth in zip(readings, truths):

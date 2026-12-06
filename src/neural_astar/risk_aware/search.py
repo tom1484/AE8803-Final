@@ -7,8 +7,8 @@ Risk-Aware A*: run on Q directly and minimise
 8-connected moves, step cost 1 (straight) or sqrt(2) (diagonal). Cells with
 q >= 1 are impassable. The straight-line heuristic is admissible because
 every step costs at least its geometric length, so the returned path is
-optimal for J. This is the notebook's ``risk_aware_astar`` (cell 11) with an
-expanded-node counter added.
+optimal for J. This is ``risk_aware_astar`` from Part 2 of
+risk_aware/notebooks/experiments.ipynb with an expanded-node counter added.
 """
 
 from __future__ import annotations

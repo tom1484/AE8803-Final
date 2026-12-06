@@ -4,18 +4,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from neural_astar.planner.risk_astar import (
+from neural_astar.risk_aware.search import (
     path_from_mask,
     path_length,
     path_risk,
     risk_aware_astar,
 )
-from neural_astar.utils.sensor import (
-    RangeSensorConfig,
-    bayes_posterior,
-    range_limited_sensor,
-    uniform_flip_sensor,
-)
+from neural_astar.risk_aware.sensors import RangeSensor, UniformSensor, bayes_posterior
 
 DATASET = (
     Path(__file__).resolve().parents[1]
@@ -33,7 +28,7 @@ def test_uniform_flip_sensor_has_two_levels():
     rng = np.random.default_rng(0)
     truth = rng.random((32, 32)) < 0.2
     truth[0, 0] = truth[31, 31] = False
-    reading = uniform_flip_sensor(truth, (0, 0), (31, 31), rng, noise=0.15)
+    reading = UniformSensor(0.15).read(truth, (0, 0), (31, 31), rng)
     levels = set(np.round(reading.q, 9).ravel()) - {0.0}
     assert len(levels) == 2
 
@@ -44,8 +39,8 @@ def range_reading():
     truth = rng.random((32, 32)) < 0.15
     start, goal = (2, 3), (29, 28)
     truth[start] = truth[goal] = False
-    config = RangeSensorConfig(n_viewpoints=3, max_range=8.0, prior=0.15)
-    return truth, start, goal, config, range_limited_sensor(truth, start, goal, rng, config)
+    config = RangeSensor(max_range=8.0, prior=0.15, n_viewpoints=3)
+    return truth, start, goal, config, config.read(truth, start, goal, rng)
 
 
 def test_range_sensor_unobserved_cells_keep_prior(range_reading):
@@ -75,9 +70,9 @@ def test_range_sensor_noise_grows_with_distance(range_reading):
 
 def test_range_sensor_is_deterministic_given_seed():
     truth = np.zeros((16, 16), dtype=bool)
-    config = RangeSensorConfig(max_range=5.0)
-    a = range_limited_sensor(truth, (0, 0), (15, 15), np.random.default_rng(7), config)
-    b = range_limited_sensor(truth, (0, 0), (15, 15), np.random.default_rng(7), config)
+    config = RangeSensor(max_range=5.0)
+    a = config.read(truth, (0, 0), (15, 15), np.random.default_rng(7))
+    b = config.read(truth, (0, 0), (15, 15), np.random.default_rng(7))
     assert a.viewpoints == b.viewpoints
     assert np.array_equal(a.q, b.q)
 
@@ -121,7 +116,7 @@ def test_path_from_mask_recovers_chain():
 
 @pytest.mark.skipif(not DATASET.exists(), reason="maze dataset not checked out")
 def test_reproduces_notebook_held_out_results():
-    """Notebook cell 16: tau=0.4 gives 71/42 safe, lambda=12 gives 69/42."""
+    """Report notebook (experiments.ipynb Part 5): tau=0.4 gives 71/42 safe, lambda=12 gives 69/42."""
     import torch
 
     from neural_astar.utils.data import create_dataloader
@@ -138,7 +133,7 @@ def test_reproduces_notebook_held_out_results():
         start = tuple(np.argwhere(starts[i, 0].numpy() == 1)[0])
         goal = tuple(np.argwhere(goals[i, 0].numpy() == 1)[0])
         for noise in (0.05, 0.15):
-            q = uniform_flip_sensor(truth, start, goal, rng, noise).q
+            q = UniformSensor(noise).read(truth, start, goal, rng).q
             for method, grid, weight in (
                 ("thr", (q >= 0.4).astype(float), 0.0),
                 ("risk", q, 12.0),
@@ -157,14 +152,14 @@ def test_full_view_sensor_sees_everything_with_capped_noise():
     rng = np.random.default_rng(3)
     truth = rng.random((32, 32)) < 0.15
     truth[0, 0] = truth[31, 31] = False
-    config = RangeSensorConfig(max_range=float("inf"), noise_range=6.0, prior=0.15)
-    reading = range_limited_sensor(truth, (0, 0), (31, 31), rng, config)
+    config = RangeSensor(max_range=float("inf"), noise_range=6.0, prior=0.15)
+    reading = config.read(truth, (0, 0), (31, 31), rng)
     assert reading.observed.all()
     assert np.isclose(np.nanmax(reading.eta), config.eta_far)
 
 
-def test_neighbour_posterior_flags_gaps_in_walls():
-    from neural_astar.utils.neighbour_posterior import NeighbourPosterior
+def test_neighbour_estimate_flags_gaps_in_walls():
+    from neural_astar.risk_aware.estimators import NeighbourEstimate
 
     def maze_like():
         truth = np.zeros((32, 32), dtype=bool)
@@ -174,11 +169,11 @@ def test_neighbour_posterior_flags_gaps_in_walls():
 
     rng = np.random.default_rng(5)
     train = [maze_like() for _ in range(50)]
-    readings = [uniform_flip_sensor(t, (0, 0), (31, 31), rng, 0.1) for t in train]
-    model = NeighbourPosterior(prior=0.25).fit(readings, train)
+    readings = [UniformSensor(0.1).read(t, (0, 0), (31, 31), rng) for t in train]
+    model = NeighbourEstimate(prior=0.25).fit(readings, train)
 
     truth = maze_like()
-    reading = uniform_flip_sensor(truth, (0, 0), (31, 31), rng, 0.1)
+    reading = UniformSensor(0.1).read(truth, (0, 0), (31, 31), rng)
     q = model.predict(reading, (0, 0), (31, 31))
     read_free = ~reading.observed_occupied
     read_free[0, 0] = read_free[31, 31] = False  # endpoints are fixed at q = 0
@@ -188,3 +183,30 @@ def test_neighbour_posterior_flags_gaps_in_walls():
     assert np.isclose(reading.q[read_free & truth].mean(), reading.q[read_free & ~truth].mean())
     assert missed_walls > 1.5 * free_cells
     assert np.all((q >= 0) & (q < 1))
+
+
+@pytest.mark.skipif(not DATASET.exists(), reason="maze dataset not checked out")
+def test_load_split_reproduces_report_maps():
+    """load_split gives the report notebook's uniform-sensor maps (shared stream, 5% then 15%)."""
+    import torch
+
+    from neural_astar.risk_aware.data import load_split
+    from neural_astar.risk_aware.sensors import select_sensors
+    from neural_astar.utils.data import create_dataloader
+
+    instances = load_split(DATASET, "test", select_sensors(0.107, ["uniform"]), limit=3)
+
+    np.random.seed(43)
+    torch.manual_seed(43)
+    rng = np.random.default_rng(43)
+    maps, starts, goals, _ = next(iter(create_dataloader(str(DATASET), "test", 100, shuffle=False)))
+    expected = []
+    for i in range(3):
+        truth = maps[i, 0].numpy() == 0
+        start = tuple(np.argwhere(starts[i, 0].numpy() == 1)[0])
+        goal = tuple(np.argwhere(goals[i, 0].numpy() == 1)[0])
+        for noise in (0.05, 0.15):
+            expected.append(UniformSensor(noise).read(truth, start, goal, rng).q)
+    assert len(instances) == 6
+    for inst, q in zip(instances, expected):
+        assert np.array_equal(inst.reading.q, q)
