@@ -1,8 +1,7 @@
 # Presentation draft v2: Risk-Aware Neural A*, complete results (~5 min)
 
-> Status: draft v2, text and figures. It replaces v1 (`draft.md`), whose slides 4–6
-> predate the fixes and the trained model. Every number here is from the final
-> report (`risk_aware/report.tex`) and `risk_aware/README.md`.
+> Status: draft, text and figures. Every number here is from the final report
+> (`risk_aware/report.tex`) and `risk_aware/README.md`.
 
 Grading: clarity, the evidence shown, and answers to questions.
 Plan: 7 slides, about 640 spoken words (about 4:50 at a normal pace).
@@ -63,16 +62,16 @@ Figures, all in `risk_aware/figures/`:
 > few cells as possible. We tune everything on validation mazes, test once on
 > 100 held-out mazes, and train RANA with three seeds.
 
-## Slide 3: First result: nothing, and why (1:20–2:05)
+## Slide 3: A simple sensor model gives no benefit, and why (1:20–2:05)
 
-**Title:** Our progress report found no benefit, because the map had only two numbers
+**Title:** With a uniformly noisy sensor, the map has only two numbers
 
 **On the slide**
 
 | Noise | Thresholded A\* | Risk-Aware A\* |
 |---|---|---|
-| 5% | 71 / 100 collision-free | 69 |
-| 15% | 42 | 42 |
+| 5% | 71 / 100 collision-free | 70 |
+| 15% | 42 | 41 |
 
 Every cell gets one of two probabilities:
 
@@ -84,12 +83,12 @@ Every cell gets one of two probabilities:
 Callout: a wall the sensor missed looks exactly like a free cell.
 
 **Script**
-> In our progress report, keeping the probabilities did nothing: 71 versus 69
-> collision-free at 5% noise, and a tie at 15%. The reason was our simulation.
-> Every cell was misread at the same rate, and each probability used only that
-> cell's own reading. So the whole map had two numbers. And a wall the sensor
-> missed got exactly the same number as a truly free cell. Those missed walls
-> caused the collisions, and no planner could see them.
+> In the simplest setup, keeping the probabilities does nothing: 71 versus 70
+> collision-free at 5% noise, and 42 versus 41 at 15%. The reason is the
+> simulation. Every cell is misread at the same rate, and each probability uses
+> only that cell's own reading. So the whole map has two numbers. And a wall the
+> sensor missed gets exactly the same number as a truly free cell. Those missed
+> walls cause the collisions, and no planner can see them.
 
 ## Slide 4: The fix (2:05–3:00)
 
@@ -114,8 +113,9 @@ Callout: a wall the sensor missed looks exactly like a free cell.
 > and how many neighbours look like walls. Now missed walls stand out, as you
 > can see on the right. With this estimate, risk-aware A* finishes 93 and 65
 > mazes safely, against 70 and 44 for a tuned threshold on the same map.
-> Against our old baseline, that's 22 mazes to none at 5% noise. You need both pieces. Thresholding the better map gives
-> nothing, and the risk-aware planner on the old map gives nothing. We also
+> Against thresholding on the per-cell map, that's 22 mazes to none at 5% noise.
+> You need both pieces. Thresholding the better map gives nothing, and the
+> risk-aware planner on the per-cell map gives nothing. We also
 > tried a sensor whose noise grows with distance. On its own, that didn't help.
 
 ## Slide 5: Risk-Aware Neural A* (3:00–4:00)

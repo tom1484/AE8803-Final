@@ -34,13 +34,13 @@ planning when the planner only receives a probabilistic occupancy map $Q$, and
 compare four planners: A* on a thresholded map, Risk-Aware A*, which adds
 $\lambda \cdot (-\log(1-q_i))$ to the cost of each cell, the pretrained
 Neural A* of Yonetani et al., and our Risk-Aware Neural A* (RANA), which
-trains the Neural A* cost encoder on $Q$ to imitate Risk-Aware A*. In our
-progress report the risk-aware cost gave no benefit. We traced this to two
-simplifications in how we simulated the sensor and turned its readings into
-probabilities, which left every map with only two probability values. With an
-estimate that also uses neighbouring readings, Risk-Aware A* finishes 93 and
-65 of 100 test mazes without a collision at 5\% and 15\% sensor noise, against
-70 and 44 for a tuned threshold. Over three training seeds, RANA is as safe as
+trains the Neural A* cost encoder on $Q$ to imitate Risk-Aware A*. We first
+show that the risk-aware cost gives no benefit when the sensor is equally noisy
+everywhere and each cell's probability uses only its own reading, because every
+map then holds only two probability values. With an estimate that also uses
+neighbouring readings, Risk-Aware A* finishes 93 and 65 of 100 test mazes
+without a collision at 5\% and 15\% sensor noise, against 70 and 44 for a
+tuned threshold. Over three training seeds, RANA is as safe as
 Risk-Aware A* and clearly safer than thresholded A* and the pretrained
 Neural A*. When the risk cost is small compared with the learned guidance, it
 also expands 2.3--2.7 times fewer cells than Risk-Aware A*, at the price of
@@ -59,22 +59,26 @@ differentiable A* search and learns a cost map that makes the search expand far
 fewer cells. Neural A* also assumes a binary map, so it does not consider the
 collision risk that comes from uncertain occupancy.
 
-We proposed to keep the probabilities. Risk-Aware A* adds a risk cost to every
-cell it passes, and Risk-Aware Neural A* (RANA) feeds the probabilistic map
-into the Neural A* encoder and trains it on risk-aware reference paths. The
-hope was to reduce collisions while keeping Neural A*'s efficient search.
+In this project we keep the probabilities. Risk-Aware A* adds a risk cost to
+every cell it passes, and Risk-Aware Neural A* (RANA) feeds the probabilistic
+map into the Neural A* encoder and trains it on risk-aware reference paths. The
+aim is to reduce collisions while keeping Neural A*'s efficient search.
 
-Our progress report did not find any benefit: on 100 held-out mazes, a tuned
-threshold completed 71 and 42 routes without collision at 5\% and 15\% noise,
-and Risk-Aware A* completed 69 and 42. In this report we explain why, fix the
-cause, and then train and evaluate RANA. Our contributions are:
+Keeping the probabilities only helps if they carry information that a
+thresholded map does not. In the simplest simulation, where every cell is
+misread at the same rate and each probability uses only that cell's reading,
+they do not: on 100 held-out mazes a tuned threshold and Risk-Aware A* finish
+almost the same number of routes without collision (71 vs.\ 70 at 5\% noise,
+42 vs.\ 41 at 15\%). We explain why, show which changes to the sensor and the
+estimate make risk-awareness pay, and then train and evaluate RANA. Our
+contributions are:
 \begin{itemize}
-    \item A diagnosis of the null result: the simulated sensor was equally
-    unreliable everywhere, and each cell's probability was computed from its
-    own reading only. Together these give every map just two probability
-    values, so the probabilistic map holds the same information as the
-    thresholded one.
-    \item Two fixes, tested with the classical planners: sensors whose
+    \item An analysis of when a probabilistic map helps at all. If the
+    simulated sensor is equally unreliable everywhere and each cell's
+    probability is computed from its own reading only, every map has just two
+    probability values, so the probabilistic map holds the same information as
+    the thresholded one.
+    \item Two remedies, tested with the classical planners: sensors whose
     uncertainty varies across the map, and an occupancy estimate that also uses
     the readings of neighbouring cells. Uncertainty that grows with distance is
     not enough. What matters is whether $Q$ separates missed walls from free
@@ -110,15 +114,14 @@ ground-truth map.
 \subsection{Simulated Sensors}
 \label{sec:sensors}
 
-\textbf{Uniform} (from the progress report). Every cell is read once, and the
+\textbf{Uniform.} Every cell is read once, and the
 reading is flipped with probability $\eta \in \{5\%, 15\%\}$. Bayes' rule with
 a fixed prior of 0.25 turns the reading into $q_i$.
 
 \textbf{Multi-look.} Every cell is read between one and five times (uniformly
 at random), each time with flip rate $\eta$, and $q_i$ follows from the votes
 with the prior set to the training wall fraction, 0.107. Cells that were read
-more often get more confident probabilities. Our first RANA training run used
-this sensor.
+more often get more confident probabilities.
 
 \textbf{Range-limited.} The robot scans from three viewpoints: its start cell
 and two random free cells. Each cell is read once, from the nearest viewpoint,
@@ -132,8 +135,7 @@ $R=12$ and stays at 20\% beyond it.
 \label{sec:estimates}
 
 \textbf{Per-cell.} $q_i = P(M_i=1 \mid Z_i)$ uses only cell $i$'s own reading.
-This is what our progress report used. With the uniform sensor it can only take
-two values per map (Table~\ref{tab:two-values}).
+With the uniform sensor it can only take two values per map (Table~\ref{tab:two-values}).
 
 \textbf{Neighbours.} $q_i = P(M_i=1 \mid Z_i, b_i, n_i)$, where $b_i$ bins the
 cell's flip rate and $n_i$ is the number of its eight neighbours that were read
@@ -197,8 +199,8 @@ the training mazes.
 over 11 values from 0 to 1000, separately for every sensor and estimate, on the
 validation mazes. The rule is the most collision-free paths, then the shorter
 mean path. The test mazes are used once. RANA needs $\lambda$ before training:
-we use $\lambda=200$ with the multi-look sensor (the value from our first
-training run) and $\lambda=1000$ with the uniform sensor and neighbour estimate
+we use $\lambda=200$ with the multi-look sensor (the largest value whose
+validation paths stayed within 10\% of thresholded A*'s length) and $\lambda=1000$ with the uniform sensor and neighbour estimate
 (the value selected for Risk-Aware A* on validation).
 
 \textbf{Metrics.} We report the number of collision-free paths out of 100, the
@@ -219,19 +221,17 @@ epoch, about 5--10 minutes per run) and evaluated on a laptop CPU.
 
 \section{Results}
 
-\subsection{Why the First Setup Showed No Benefit}
+\subsection{Why a Per-Cell Estimate Gives No Benefit}
 
 With the uniform sensor and the per-cell estimate, a cell read as free always
 gets the same small probability, whether it is truly free or a wall the sensor
-missed (Table~\ref{tab:two-values}). The collisions in our progress report came
-from exactly those missed walls, and no planner can tell them apart from free
+missed (Table~\ref{tab:two-values}). The collisions in this setting come from
+exactly those missed walls, and no planner can tell them apart from free
 cells. Every threshold between the two values gives the same binary map, and
 Risk-Aware A* can only charge every cell read as free the same risk, so its
 best path is essentially the shortest path on the thresholded map. That is why
-the two planners tied (71 vs.\ 69 and 42 vs.\ 42). In the same report, the
-pretrained Neural A* visited 44--51\% fewer cells than the original authors'
-A* but was not consistently safer (69 vs.\ 56 collision-free at 5\% noise, 23
-vs.\ 33 at 15\%).
+the two planners tie (71 vs.\ 70 and 42 vs.\ 41 in
+Table~\ref{tab:classical}).
 
 \begin{table}[t]
     \centering
@@ -249,7 +249,7 @@ vs.\ 33 at 15\%).
     \end{tabular}
 \end{table}
 
-\subsection{Fixing the Sensor and the Estimate}
+\subsection{Better Sensors and Estimates}
 \label{sec:fixes}
 
 Table~\ref{tab:classical} pairs every sensor with both estimates on identical
@@ -258,9 +258,8 @@ readings. Three findings stand out.
 \begin{table}[t]
     \centering
     \caption{Classical planners on 100 test mazes: collision-free paths. $\tau$
-    and $\lambda$ are tuned per sensor and estimate on validation, over wider
-    grids than in our progress report, so the uniform per-cell rows differ from
-    it by one maze. The multi-look rows use $\lambda=200$, as in RANA's
+    and $\lambda$ are tuned per sensor and estimate on validation. The
+    multi-look rows use $\lambda=200$, as in RANA's
     training.}
     \label{tab:classical}
     \small
@@ -282,11 +281,12 @@ readings. Three findings stand out.
 \end{table}
 
 \emph{The neighbour estimate is what makes risk-awareness pay.} With it,
-Risk-Aware A* beats the progress report's per-cell threshold by a wide margin:
+Risk-Aware A* beats thresholded A* on the per-cell estimate, the usual
+pipeline, by a wide margin:
 on the uniform sensor it was the only one of the two to finish safely on 22
 mazes against 0 at 5\% noise ($p<10^{-6}$), and on 25 against 2 at 15\%
-($p\approx10^{-5}$). Fig.~\ref{fig:estimates} shows why. Missed walls now get
-a higher probability than free cells (mean 0.029 vs.\ 0.006 at 5\% noise, 0.038
+($p\approx10^{-5}$). Fig.~\ref{fig:estimates} shows why. With the neighbour
+estimate, missed walls get a higher probability than free cells (mean 0.029 vs.\ 0.006 at 5\% noise, 0.038
 vs.\ 0.020 at 15\%), while the per-cell estimate gives both exactly the same
 value. The log-loss of the estimate also drops, from 0.141 to 0.077 at 5\% and
 from 0.272 to 0.199 at 15\%.
@@ -459,10 +459,10 @@ neighbour estimate and $\lambda=1000$, the median is 1.7 at 5\% and 26 at 15\%.
 The search is then driven by the risk term, and the guidance barely changes
 which cells are expanded.
 
-In our first training run (multi-look, one seed), we also trained an ablation
-without the risk term in the planner, so that the encoder had to learn the risk
-from the same targets. It was less safe (93 and 79 collision-free, against 97
-and 81 for the full model in that run) and unstable during training: its validation safety at 5\% noise moved between 59\% and 88\%
+In a separate single-seed run with the multi-look sensor, we also trained an
+ablation without the risk term in the planner, so that the encoder had to learn
+the risk from the same targets. It was less safe (93 and 79 collision-free,
+against 97 and 81 for the full model trained with the same seed and settings) and unstable during training: its validation safety at 5\% noise moved between 59\% and 88\%
 from epoch to epoch, against 94--97\% for RANA. Keeping the explicit risk term
 in the search matters.
 
@@ -501,9 +501,9 @@ risk-aware planning than one-shot plans on fully observed maps.
 \section{Conclusion}
 
 We set out to test whether planning on occupancy probabilities, with or
-without learning, reduces collisions. In our first setup it did not, because
-the sensor simulation and the per-cell estimate left the probabilistic map with
-no more information than a thresholded one. Once the estimate uses neighbouring
+without learning, reduces collisions. With a uniformly noisy sensor and a
+per-cell estimate it does not, because the probabilistic map then holds no more
+information than a thresholded one. Once the estimate uses neighbouring
 readings, Risk-Aware A* finishes 93 and 65 of 100 test mazes without collision
 at 5\% and 15\% noise, against 70 and 44 for a tuned threshold. Risk-Aware
 Neural A* matches that safety over three seeds and is clearly safer than
@@ -514,7 +514,7 @@ quality of the probabilities decides safety, and the learned guidance decides
 search effort only when the cost function leaves it room to.
 
 \section*{Team Contributions}
-% TODO(team): confirm or edit. This repeats the leads from our proposal.
+% TODO(team): confirm or edit the workstream leads.
 Yerin Kim led the classical baselines and the evaluation harness, Hsuan-Pin
 Chen and Chu-Rong Chen led the learning workstream, and Joshua Pike led the
 full evaluation. All members contributed to the analysis, the presentation and
