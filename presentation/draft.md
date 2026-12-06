@@ -2,13 +2,15 @@
 
 ## ⚠ Core issue: two simplifications leave risk-aware planning nothing to work with
 
-> **Bottom line (Dec 5):** risk-aware A* beats a tuned threshold only when both
-> problems are fixed. It needs probabilities that use neighbouring readings, and
-> it needs a planner that prices those probabilities instead of thresholding
-> them. With both fixes it reaches 93 vs 71 collision-free at 5% noise and 65 vs
-> 42 at 15% (held-out, out of 100), at the cost of paths about 11% longer than
-> the true shortest path. Fixing either problem alone gives nothing. See
-> "Combined experiment" below.
+> **Bottom line (Dec 5):** the decisive fix is Problem 2. With probabilities
+> that use neighbouring readings, risk-aware A* beats a tuned threshold even on
+> the original uniform sensor: 93 vs 71 collision-free at 5% noise and 65 vs 42
+> at 15% (held-out, out of 100). Its paths are about 11% longer than the true
+> shortest path. Two things are needed together: the better probabilities and a
+> planner that prices them. Thresholding the better probabilities gives nothing,
+> and risk-aware A* with per-cell probabilities gives nothing. Fixing Problem 1
+> alone (the range-limited sensor) also gives nothing. That sensor adds realism,
+> and with short range it limits the gain. See "Combined experiment" below.
 
 The current setup (report Section V.A, notebook cells 13–17) makes two
 simplifications. The report states both but never justifies them, and both
