@@ -16,7 +16,7 @@ without driving into a true wall.
 | `risk_aware/figures/` | Figures for the report and talk |
 | `risk_aware/report.tex` | The final report (IEEE format; `references.bib` next to it) |
 | `risk_aware/notebooks/experiments.ipynb` | The report's experiments (Parts 2–6) and the new sensors and estimate (Part 7) |
-| `tests/test_risk_aware.py` | Tests, including exact reproduction of the report's and the first training run's baselines |
+| `tests/test_risk_aware.py` | Tests, including exact reproduction of the report's baselines |
 | `presentation/` | Talk drafts (`draft_v2.md` has the complete results) and a plain-language explainer |
 
 `notebooks/example.ipynb` is the upstream demo, unchanged.
@@ -39,7 +39,7 @@ Every split is read with fixed seeds: train 800 mazes (seed 41), validation 100
 | Group | Sensors | What makes q vary between cells | Origin |
 |---|---|---|---|
 | `uniform` | `uniform 5%`, `uniform 15%` | Nothing: one reading per cell at one flip rate, so q has two values | The report |
-| `multi-look` | `multi-look 5%`, `multi-look 15%` | Each cell is read 1–5 times; cells read more often get more confident q | The first training run ("v2") |
+| `multi-look` | `multi-look 5%`, `multi-look 15%` | Each cell is read 1–5 times; cells read more often get more confident q | RANA's multi-look setting |
 | `range` | `full view`, `R=12`, `R=8` | Flip rate grows from 2% to 20% with distance from 3 viewpoints; R=12 and R=8 don't see far cells | The sensor study |
 
 Two estimates turn readings into Q: `per-cell` (Bayes on the cell's own
@@ -89,7 +89,7 @@ start cells and new sensor noise (one sensor of the chosen set at random per
 maze). The checkpoint with the lowest validation loss is kept.
 
 ```bash
-# The first run's settings: multi-look sensors, per-cell estimate, lambda 200
+# Default settings: multi-look sensors, per-cell estimate, lambda 200
 python risk_aware/train.py
 
 # New settings, e.g. uniform sensors with the neighbour estimate
@@ -138,7 +138,7 @@ used once.
 
 | Setting | Sensors | Estimate | λ | τ (thresholded A\*) |
 |---|---|---|---|---|
-| Multi-look (the first run's setting) | multi-look 5% / 15% | per-cell | 200 | 0.01 / 0.03 |
+| Multi-look | multi-look 5% / 15% | per-cell | 200 | 0.01 / 0.03 |
 | Uniform + neighbours (both fixes of `presentation/explainer.md`) | uniform 5% / 15% | neighbours | 1000 | 0.05 / 0.05 |
 
 Collision-free paths out of 100 test mazes, with cells expanded in brackets.
@@ -214,40 +214,6 @@ The runs (checkpoints, logs, `eval.log`, per-maze results) are in the bucket und
 `20261206-064829-ml-s4321-resumed` (resumed after an interruption; resuming is
 exact), `20261206-074742-uni-nb-s1234`, `20261206-075554-uni-nb-s2026` and
 `20261206-080607-uni-nb-s4321`.
-
-### First training run (Dec 5)
-
-Settings: multi-look sensors, per-cell estimate, λ = 200, seed 1234, PyTorch
-1.12.1 on CPU, τ = 0.05. Results as reported with that run (the checkpoint is
-not in the repository). Out of 100 test mazes:
-
-| Planner | 5%: safe | length | cells expanded | 15%: safe | length | cells expanded |
-|---|---|---|---|---|---|---|
-| Thresholded A\* (τ = 0.05) | 96 | 35.4 | 207 | 69 | 33.7 | 182 |
-| Risk-Aware A\* (λ = 200) | 97 | 36.5 | 216 | 79 | 37.7 | 293 |
-| Pretrained Neural A\* | 91 | 39.6 | 73 | 64 | 38.6 | 70 |
-| **Risk-Aware Neural A\*** | **97** | **39.0** | **84** | **81** | **40.0** | **132** |
-| Ablation: learned costs only | 93 | 38.2 | 109 | 79 | 38.6 | 85 |
-
-- As safe as classical risk-aware A\* (paired: 0 vs 0 mazes at 5%, 2 vs 0 at 15%,
-  p = 0.5), and safer than pretrained Neural A\* (6 vs 0, p = 0.03; 17 vs 0,
-  p < 0.001) and than thresholded A\* at 15% (12 vs 0, p < 0.001).
-- It expands about half as many cells as classical risk-aware A\*, with paths
-  about 7% longer.
-- A constant of 1 in place of the network gives the same length and safety but
-  expands more than twice as many cells (189 / 273), so the network does the
-  saving. A constant of 0.25 expands about as few (92 / 129) but finds longer,
-  slightly less safe paths.
-- The ablation is unstable: between epochs 10 and 50 its validation safety moved
-  between 59% and 88% (5% noise) and 43% and 68% (15%). The default model stayed
-  within 94–97% and 71–74%.
-- A second seed (2026, best epoch 36) gave 97 / 82 safe, paths 39.3 / 40.8, 79 /
-  122 cells expanded. The 3-seed results above supersede this run.
-
-How this run relates to the code here: the integrated code reproduces that
-run's validation and test maps, first-epoch training data and targets, initial
-weights and first-batch loss bit for bit, and every classical and pretrained row
-above (tested). The trained-model rows have not been re-run here.
 
 ### Training on a rented GPU (ml-infra)
 
@@ -343,5 +309,4 @@ as an uninterrupted one (tested on CPU).
 - A path is safe if it was found and none of its cells is a true wall. Neural
   planners return a path mask; collisions are counted on the whole mask.
 - Sensors with the same `stream` share one random generator per split, which
-  keeps the uniform sensors' maps identical to the report notebook's and the
-  multi-look sensors' maps identical to the first training run's.
+  keeps the uniform sensors' maps identical to the report notebook's.
