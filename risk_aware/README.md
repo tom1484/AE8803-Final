@@ -17,7 +17,7 @@ without driving into a true wall.
 | `risk_aware/report.tex` | The final report (IEEE format; `references.bib` next to it) |
 | `risk_aware/notebooks/experiments.ipynb` | The report's experiments (Parts 2–6) and the new sensors and estimate (Part 7) |
 | `tests/test_risk_aware.py` | Tests, including exact reproduction of the report's and the first training run's baselines |
-| `presentation/` | Talk draft and a plain-language explainer |
+| `presentation/` | Talk drafts (`draft_v2.md` has the complete results) and a plain-language explainer |
 
 `notebooks/example.ipynb` is the upstream demo, unchanged.
 
