@@ -24,6 +24,7 @@ network part.
 from __future__ import annotations
 
 import argparse
+import faulthandler
 from pathlib import Path
 
 from neural_astar.risk_aware.training import TrainConfig, train
@@ -67,4 +68,7 @@ def parse_args() -> TrainConfig:
 
 
 if __name__ == "__main__":
+    # A crash in native code (exit 139, seen on the rented GPUs with PyTorch 2.5.1) then
+    # leaves the Python stack in the log. Resume such a run with --resume-from.
+    faulthandler.enable()
     train(parse_args(), log_fn=lambda msg: print(msg, flush=True))
