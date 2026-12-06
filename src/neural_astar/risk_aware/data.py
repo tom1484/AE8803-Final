@@ -29,12 +29,13 @@ ESTIMATORS = ("per-cell", "neighbours")
 
 
 def find_repo(start: Optional[Path] = None) -> Path:
-    """The repository root: the first parent folder that holds planning-datasets/data."""
-    here = Path(start or Path.cwd()).resolve()
-    for folder in (here, *here.parents):
-        if (folder / "planning-datasets" / "data").is_dir():
-            return folder
-    raise FileNotFoundError(f"no planning-datasets/data above {here}; pass the repo path explicitly")
+    """The repository root: the first parent folder that holds planning-datasets/data,
+    searched from ``start`` (default: the working directory), then from this file."""
+    for here in (Path(start or Path.cwd()).resolve(), Path(__file__).resolve()):
+        for folder in (here, *here.parents):
+            if (folder / "planning-datasets" / "data").is_dir():
+                return folder
+    raise FileNotFoundError("no planning-datasets/data found; pass the dataset path explicitly")
 
 
 def dataset_file(repo: Path) -> Path:

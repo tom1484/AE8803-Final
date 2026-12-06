@@ -42,9 +42,10 @@ def bayes_posterior(observed_occupied: np.ndarray, eta, prior: float) -> np.ndar
 class SensorReading:
     q: np.ndarray  # per-cell P(wall) from this cell's own readings; start and goal set to 0
     observed: np.ndarray  # True where the robot saw the cell
-    observed_occupied: np.ndarray  # the reading; False where unseen
+    observed_occupied: np.ndarray  # the reading (majority vote if read several times); False where unseen
     eta: np.ndarray  # flip rate of each reading; NaN where unseen
     viewpoints: List[Cell]
+    looks: Optional[np.ndarray] = None  # times each cell was read (MultiLookSensor only)
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,43 @@ class UniformSensor:
             observed_occupied=observed_occupied,
             eta=np.full(truth.shape, self.noise),
             viewpoints=[],
+        )
+
+
+@dataclass(frozen=True)
+class MultiLookSensor:
+    """Every cell is read 1..max_looks times (uniformly at random); each reading
+    is wrong with probability ``noise``; q is Bayes' rule over all of a cell's
+    readings. Cells read more often get more confident q values.
+
+    This is the "v2" sensor of the first Risk-Aware Neural A* training run
+    (``risk_aware/train.py`` defaults to it). It uses only ``rng.random``, so the
+    maps are identical on any NumPy version. ``observed_occupied`` is the
+    majority vote (a tie counts as free).
+    """
+
+    noise: float
+    prior: float
+    max_looks: int = 5
+    stream: ClassVar[Optional[str]] = "multi-look"
+
+    def read(self, truth, start, goal, rng) -> SensorReading:
+        looks = 1 + (rng.random(truth.shape) * self.max_looks).astype(int)
+        wrong = rng.random((self.max_looks, *truth.shape)) < self.noise
+        counted = np.arange(self.max_looks)[:, None, None] < looks
+        votes = (counted & (wrong ^ truth)).sum(axis=0)  # readings that said "wall"
+        log_odds = np.log(self.prior / (1 - self.prior)) + (2 * votes - looks) * np.log(
+            (1 - self.noise) / self.noise
+        )
+        q = 1 / (1 + np.exp(-log_odds))
+        q[start] = q[goal] = 0.0
+        return SensorReading(
+            q=q,
+            observed=np.ones_like(truth, dtype=bool),
+            observed_occupied=2 * votes > looks,
+            eta=np.full(truth.shape, self.noise),
+            viewpoints=[],
+            looks=looks,
         )
 
 
@@ -128,6 +166,9 @@ def build_sensors(prior: float) -> Dict[str, object]:
         # The report (Section V.A)
         "uniform 5%": UniformSensor(0.05),
         "uniform 15%": UniformSensor(0.15),
+        # The "v2" sensor of the first Risk-Aware Neural A* training run
+        "multi-look 5%": MultiLookSensor(0.05, prior),
+        "multi-look 15%": MultiLookSensor(0.15, prior),
         # Distance-based sensors
         "full view": RangeSensor(max_range=inf, noise_range=12.0, prior=prior),
         "R=12": RangeSensor(max_range=12.0, prior=prior),
@@ -137,6 +178,7 @@ def build_sensors(prior: float) -> Dict[str, object]:
 
 SENSOR_GROUPS = {
     "uniform": ("uniform 5%", "uniform 15%"),
+    "multi-look": ("multi-look 5%", "multi-look 15%"),
     "range": ("full view", "R=12", "R=8"),
 }
 

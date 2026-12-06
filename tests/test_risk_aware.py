@@ -210,3 +210,101 @@ def test_load_split_reproduces_report_maps():
     assert len(instances) == 6
     for inst, q in zip(instances, expected):
         assert np.array_equal(inst.reading.q, q)
+
+
+def _reference_multi_look(true_occupied, noise, rng, prior, max_looks=5):
+    """simulate_q_map from the first training run's common.py, verbatim."""
+    looks = 1 + (rng.random(true_occupied.shape) * max_looks).astype(int)
+    wrong = rng.random((max_looks, *true_occupied.shape)) < noise
+    counted = np.arange(max_looks)[:, None, None] < looks
+    votes = (counted & (wrong ^ true_occupied)).sum(axis=0)
+    log_odds = np.log(prior / (1 - prior)) + (2 * votes - looks) * np.log((1 - noise) / noise)
+    return 1 / (1 + np.exp(-log_odds))
+
+
+def test_multi_look_sensor_matches_first_training_run():
+    from neural_astar.risk_aware.sensors import MultiLookSensor
+
+    truth = np.random.default_rng(0).random((32, 32)) < 0.15
+    truth[0, 0] = truth[31, 31] = False
+    for noise in (0.05, 0.15):
+        expected = _reference_multi_look(truth, noise, np.random.default_rng(9), 0.107)
+        expected[0, 0] = expected[31, 31] = 0.0
+        reading = MultiLookSensor(noise, 0.107).read(truth, (0, 0), (31, 31), np.random.default_rng(9))
+        assert np.array_equal(reading.q, expected)
+        assert reading.looks.min() >= 1 and reading.looks.max() <= 5
+        # Graded confidence: far more than the uniform sensor's two levels.
+        assert len(np.unique(np.round(reading.q, 9))) > 4
+
+
+def test_select_sensors_expands_groups():
+    from neural_astar.risk_aware.sensors import select_sensors
+
+    names = list(select_sensors(0.107, ["uniform", "R=8"]))
+    assert names == ["uniform 5%", "uniform 15%", "R=8"]
+    with pytest.raises(KeyError):
+        select_sensors(0.107, ["nonsense"])
+
+
+def test_risk_aware_neural_astar_forward_and_cap():
+    import torch
+
+    from neural_astar.risk_aware.model import RiskAwareNeuralAstar, fix_planner_gradients
+
+    fix_planner_gradients()
+    model = RiskAwareNeuralAstar(risk_weight=200.0, risk_cap=100.0).eval()
+    free = torch.ones(2, 1, 32, 32)
+    free[:, :, :, 15] = 1e-9  # a near-certain wall line, capped rather than infinite
+    assert float(model.risk_cost(free).max()) == 100.0
+    starts, goals = torch.zeros(2, 1, 32, 32), torch.zeros(2, 1, 32, 32)
+    starts[:, 0, 16, 4] = 1
+    goals[:, 0, 16, 26] = 1
+    with torch.no_grad():
+        out = model(free, starts, goals)
+    assert out.paths.shape == (2, 1, 32, 32)
+    assert out.paths[0, 0, 16, 4] == 1 and out.paths[0, 0, 16, 26] == 1
+
+
+@pytest.mark.skipif(not DATASET.exists(), reason="maze dataset not checked out")
+def test_first_training_run_baselines_reproduce():
+    """The first run's README: tau = 0.05 gives 96/69 safe, lambda = 200 gives 97/79."""
+    from neural_astar.risk_aware.data import attach_estimates, load_split, wall_fraction
+    from neural_astar.risk_aware.evaluation import run_classical, summarise
+    from neural_astar.risk_aware.sensors import select_sensors
+
+    test = load_split(DATASET, "test", select_sensors(wall_fraction(DATASET), ["multi-look"]))
+    attach_estimates(test)
+    rows = [run_classical(i, "per-cell", "Thresholded A*", 0.05) for i in test]
+    rows += [run_classical(i, "per-cell", "Risk-Aware A*", 200.0) for i in test]
+    safe = {(k[0], k[2]): v["safe"] for k, v in summarise(rows).items()}
+    assert safe == {
+        ("multi-look 5%", "Thresholded A*"): 96,
+        ("multi-look 5%", "Risk-Aware A*"): 97,
+        ("multi-look 15%", "Thresholded A*"): 69,
+        ("multi-look 15%", "Risk-Aware A*"): 79,
+    }
+
+
+@pytest.mark.skipif(not DATASET.exists(), reason="maze dataset not checked out")
+def test_training_smoke_and_exact_resume(tmp_path):
+    """Two tiny runs (4 mazes): 3 epochs straight vs 2 epochs then --resume to 3."""
+    import torch
+
+    from neural_astar.risk_aware.model import load_risk_aware
+    from neural_astar.risk_aware.training import TrainConfig, train
+
+    common = dict(limit=4, batch_size=4, device="cpu", data=DATASET)
+    straight = tmp_path / "straight"
+    train(TrainConfig(epochs=3, out_dir=straight, **common), log_fn=lambda m: None)
+    resumed = tmp_path / "resumed"
+    train(TrainConfig(epochs=2, out_dir=resumed, **common), log_fn=lambda m: None)
+    train(TrainConfig(epochs=3, out_dir=resumed, resume=True, **common), log_fn=lambda m: None)
+
+    for name in ("best.pt", "last.pt", "log.csv", "config.json"):
+        assert (resumed / name).exists()
+    a, b = torch.load(straight / "last.pt"), torch.load(resumed / "last.pt")
+    assert a["epoch"] == b["epoch"] == 3
+    assert all(torch.equal(x, y) for x, y in zip(a["state_dict"].values(), b["state_dict"].values()))
+    assert [r["val_loss"] for r in a["log"]] == [r["val_loss"] for r in b["log"]]
+    model, cfg, _ = load_risk_aware(resumed / "best.pt")
+    assert cfg["sensors"] == ["multi-look"] and cfg["estimator"] == "per-cell"

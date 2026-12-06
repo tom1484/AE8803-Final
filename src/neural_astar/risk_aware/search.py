@@ -99,3 +99,11 @@ def path_from_mask(mask: np.ndarray, start: Cell, goal: Cell) -> Optional[List[C
         return None
     blocked = np.where(mask, 0.0, 1.0)
     return risk_aware_astar(blocked, start, goal, 0.0).path
+
+
+def path_to_mask(path: Sequence[Cell], shape) -> np.ndarray:
+    """A float32 0/1 map with the path's cells set to 1 (training targets)."""
+    mask = np.zeros(shape, dtype=np.float32)
+    for cell in path:
+        mask[cell] = 1.0
+    return mask

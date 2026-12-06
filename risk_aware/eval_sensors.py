@@ -32,7 +32,7 @@ from typing import List
 
 import torch
 
-from neural_astar.planner import NeuralAstar, VanillaAstar
+from neural_astar.planner import VanillaAstar
 from neural_astar.risk_aware.data import (
     ESTIMATORS,
     Instance,
@@ -54,6 +54,7 @@ from neural_astar.risk_aware.evaluation import (
     summarise,
     write_csv,
 )
+from neural_astar.risk_aware.model import load_pretrained_neural_astar
 from neural_astar.risk_aware.search import risk_aware_astar
 from neural_astar.risk_aware.sensors import select_sensors
 
@@ -64,18 +65,6 @@ DEFAULT_CKPT = (
 )
 DEFAULT_SENSORS = ("uniform 5%", "uniform 15%", "R=12", "R=8", "full view")
 TUNED = ("Thresholded A*", "Risk-Aware A*", "Neural A*")
-
-
-def load_pretrained(checkpoint_path: Path) -> NeuralAstar:
-    checkpoint = torch.load(checkpoint_path, map_location="cpu")
-    weights = {
-        k[len("planner.") :]: v
-        for k, v in checkpoint["state_dict"].items()
-        if k.startswith("planner.")
-    }
-    model = NeuralAstar(encoder_arch="CNN")
-    model.load_state_dict(weights)
-    return model.eval()
 
 
 def fmt(x, spec):
@@ -177,7 +166,7 @@ def main():
     # ---- Fit the neighbour-based estimate on the training mazes --------------
     estimates = fit_neighbour_estimates(args.data, sensors, prior, args.limit)
 
-    neural = load_pretrained(args.checkpoint)
+    neural = load_pretrained_neural_astar(args.checkpoint)
     vanilla = VanillaAstar().eval()
 
     # ---- Validation: tune tau / lambda per (sensor, estimate) ----------------

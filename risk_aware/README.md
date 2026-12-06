@@ -8,10 +8,12 @@ without driving into a true wall.
 
 | Where | What |
 |---|---|
-| `src/neural_astar/risk_aware/` | The package: `sensors.py`, `estimators.py` (neighbour estimate), `search.py` (grid A\* with a risk cost), `data.py` (splits and seeds), `evaluation.py` (run, score, tune) |
+| `src/neural_astar/risk_aware/` | The package: `sensors.py`, `estimators.py` (neighbour estimate), `search.py` (grid A\* with a risk cost), `data.py` (splits and seeds), `evaluation.py` (run, score, tune), `model.py` (Risk-Aware Neural A\*), `training.py` |
+| `risk_aware/train.py` | Train Risk-Aware Neural A\* |
+| `risk_aware/evaluate.py` | Risk-Aware Neural A\* against the classical planners and the pretrained Neural A\* |
 | `risk_aware/eval_sensors.py` | Classical planners and the pretrained Neural A\* across sensors and estimates |
 | `risk_aware/notebooks/experiments.ipynb` | The report's experiments (Parts 2–6) and the new sensors and estimate (Part 7) |
-| `tests/test_risk_aware.py` | Tests, including exact reproduction of the report's numbers |
+| `tests/test_risk_aware.py` | Tests, including exact reproduction of the report's and the first training run's baselines |
 | `presentation/` | Talk draft and a plain-language explainer |
 
 `notebooks/example.ipynb` is the upstream demo, unchanged.
@@ -21,21 +23,36 @@ without driving into a true wall.
 ```bash
 git submodule update --init      # planning-datasets
 pip install -e ".[dev]"          # PyTorch 1.12.1, as the repo pins
-pytest tests/
+pytest tests/                    # about 10 s
 ```
 
-Run scripts from the repository root. Outputs go to `outputs/` (ignored by git).
+Run scripts from the repository root. Outputs go to `outputs/` and `model/risk_aware/`.
 
-## Sensor comparison
+## Data and sensors
+
+Every split is read with fixed seeds: train 800 mazes (seed 41), validation 100
+(seed 42), test 100 (seed 43). The test split is used once, for final numbers.
+
+| Group | Sensors | What makes q vary between cells | Origin |
+|---|---|---|---|
+| `uniform` | `uniform 5%`, `uniform 15%` | Nothing: one reading per cell at one flip rate, so q has two values | The report |
+| `multi-look` | `multi-look 5%`, `multi-look 15%` | Each cell is read 1–5 times; cells read more often get more confident q | The first training run ("v2") |
+| `range` | `full view`, `R=12`, `R=8` | Flip rate grows from 2% to 20% with distance from 3 viewpoints; R=12 and R=8 don't see far cells | The sensor study |
+
+Two estimates turn readings into Q: `per-cell` (Bayes on the cell's own
+readings, as in the report) and `neighbours` (P(wall | own reading, flip-rate
+bin, number of the 8 neighbours read as wall), counted on the training mazes).
+The neighbour estimate is not defined for the multi-look sensor.
+
+## Sensor comparison (classical planners)
 
 ```bash
 python risk_aware/eval_sensors.py                  # about 2 minutes on a laptop CPU
 python risk_aware/eval_sensors.py --sensors uniform --limit 10   # quick check
 ```
 
-Fits the neighbour estimate on the 800 training mazes (seed 41), tunes τ and λ
-per sensor and estimate on 100 validation mazes (seed 42), and evaluates once
-on 100 test mazes (seed 43). Collision-free paths out of 100:
+Tunes τ and λ per sensor and estimate on validation, then evaluates once on
+test. Collision-free paths out of 100:
 
 | Sensor | Thresholded, per-cell | Risk-Aware, per-cell | Thresholded, neighbours | Risk-Aware, neighbours |
 |---|---|---|---|---|
@@ -47,6 +64,115 @@ on 100 test mazes (seed 43). Collision-free paths out of 100:
 
 Why the report found no benefit, and what fixed it: `presentation/explainer.md`.
 
+**What matters is whether Q separates missed walls from free cells.** The
+neighbour estimate does it from context. The multi-look sensor does it per
+cell: with it, Risk-Aware A\* already beats a threshold using per-cell
+probabilities alone (79 vs 69 at 15% noise, 10 mazes to 0, p = 0.002; 97 vs 96
+at 5%). The distance-based sensor does not: a missed wall and a free cell at the
+same distance get the same q.
+
+## Risk-Aware Neural A\*
+
+**Model** (`model.py`). The input is 1 − Q plus the start and goal. The search
+cost of a cell is learned guidance from the upstream CNN encoder (between 0 and
+1) plus the risk cost min(λ · −log(1 − q), 100). No cell is a hard wall; the cap
+only keeps the differentiable A\*'s exp(−f) node selection from underflowing.
+
+**Training** (`training.py`). Targets are the paths classical risk-aware A\*
+finds on the same Q with the same λ. The loss is the upstream recipe: L1 between
+the cells the search expands and the target path. RMSprop at 1e-3, batches of
+100, Tmax 0.25, 50 epochs. Every epoch uses all 800 training mazes with new
+start cells and new sensor noise (one sensor of the chosen set at random per
+maze). The checkpoint with the lowest validation loss is kept.
+
+```bash
+# The first run's settings: multi-look sensors, per-cell estimate, lambda 200
+python risk_aware/train.py
+
+# New settings, e.g. uniform sensors with the neighbour estimate
+python risk_aware/train.py --sensors uniform --estimator neighbours --risk-weight 1000
+
+# Ablation: learned cost only, no risk term in the planner (same targets)
+python risk_aware/train.py --no-risk-in-planner
+
+# Rented GPU: write to a synced folder, pick up after an interruption
+python risk_aware/train.py --device cuda --out-dir /path/to/checkpoints/run1 --resume
+
+# Smoke test (seconds)
+python risk_aware/train.py --limit 4 --epochs 1 --batch-size 4 --out-dir /tmp/smoke
+```
+
+Each run writes to `--out-dir` (default `model/risk_aware/<run name>/`):
+`best.pt` (lowest validation loss), `last.pt` (latest epoch with optimizer and
+random states), `log.csv` (one row per epoch, rewritten every epoch) and
+`config.json`. Files are written atomically. `--resume` continues from
+`last.pt` and gives exactly the same weights as an uninterrupted run (tested).
+It refuses if the settings differ.
+
+**Evaluation.**
+
+```bash
+python risk_aware/evaluate.py --checkpoint model/risk_aware/<run>/best.pt
+python risk_aware/evaluate.py --sensors multi-look --risk-weight 200   # baselines only, no checkpoint
+```
+
+Runs Thresholded A\*, Risk-Aware A\*, the pretrained Neural A\* and the trained
+model on the test mazes. Prints collision-free counts, path length (also
+relative to the true shortest path), cells expanded, paired tests against the
+trained model, and a check of what the network adds (the same search with a
+constant instead of the network). Sensors, estimate and λ default to the
+checkpoint's; τ is tuned per sensor on validation unless `--tau` is given.
+Writes `held_out_planners.csv` and `held_out_paths_example.png` next to the
+checkpoint.
+
+### First training run (Dec 5)
+
+Settings: multi-look sensors, per-cell estimate, λ = 200, seed 1234, PyTorch
+1.12.1 on CPU, τ = 0.05. Results as reported with that run (the checkpoint is
+not in the repository). Out of 100 test mazes:
+
+| Planner | 5%: safe | length | cells expanded | 15%: safe | length | cells expanded |
+|---|---|---|---|---|---|---|
+| Thresholded A\* (τ = 0.05) | 96 | 35.4 | 207 | 69 | 33.7 | 182 |
+| Risk-Aware A\* (λ = 200) | 97 | 36.5 | 216 | 79 | 37.7 | 293 |
+| Pretrained Neural A\* | 91 | 39.6 | 73 | 64 | 38.6 | 70 |
+| **Risk-Aware Neural A\*** | **97** | **39.0** | **84** | **81** | **40.0** | **132** |
+| Ablation: learned costs only | 93 | 38.2 | 109 | 79 | 38.6 | 85 |
+
+- As safe as classical risk-aware A\* (paired: 0 vs 0 mazes at 5%, 2 vs 0 at 15%,
+  p = 0.5), and safer than pretrained Neural A\* (6 vs 0, p = 0.03; 17 vs 0,
+  p < 0.001) and than thresholded A\* at 15% (12 vs 0, p < 0.001).
+- It expands about half as many cells as classical risk-aware A\*, with paths
+  about 7% longer.
+- A constant of 1 in place of the network gives the same length and safety but
+  expands more than twice as many cells (189 / 273), so the network does the
+  saving. A constant of 0.25 expands about as few (92 / 129) but finds longer,
+  slightly less safe paths.
+- The ablation is unstable: between epochs 10 and 50 its validation safety moved
+  between 59% and 88% (5% noise) and 43% and 68% (15%). The default model stayed
+  within 94–97% and 71–74%.
+- A second seed (2026, best epoch 36) gave 97 / 82 safe, paths 39.3 / 40.8, 79 /
+  122 cells expanded. Report the mean over 2–3 seeds.
+
+How this run relates to the code here: the integrated code reproduces that
+run's validation and test maps, first-epoch training data and targets, initial
+weights and first-batch loss bit for bit, and every classical and pretrained row
+above (tested). The trained-model rows have not been re-run here.
+
+### Running on other machines
+
+- **PyTorch version.** The repo pins PyTorch 1.12.1. GPUs that need CUDA 11.8 or
+  newer (for example H100) need PyTorch 2.x. On newer PyTorch, `torch.clamp` has
+  a zero gradient exactly at its limits, and the differentiable A\* clamps its
+  search history to exactly 0 or 1 every step, so training silently learns
+  nothing. `fix_planner_gradients()` restores the 1.12 behaviour inside the
+  planner module (it does nothing on 1.12), and training stops with an error if
+  no gradient reaches the network. Not yet tested on PyTorch 2.x here.
+- **Where time goes.** Target paths come from pure-Python A\* on the CPU, 800
+  per epoch. On a GPU this probably dominates the epoch time.
+- Training is sensitive to floating-point details, so expect small differences
+  on other hardware. The classical rows always match exactly.
+
 ## Conventions
 
 - `truth` arrays use True = wall; the dataset itself uses 1 = free.
@@ -54,4 +180,5 @@ Why the report found no benefit, and what fixed it: `presentation/explainer.md`.
 - A path is safe if it was found and none of its cells is a true wall. Neural
   planners return a path mask; collisions are counted on the whole mask.
 - Sensors with the same `stream` share one random generator per split, which
-  keeps the uniform sensors' maps identical to the report notebook's.
+  keeps the uniform sensors' maps identical to the report notebook's and the
+  multi-look sensors' maps identical to the first training run's.
