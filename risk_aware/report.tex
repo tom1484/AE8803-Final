@@ -7,6 +7,7 @@
 \usepackage{graphicx}
 \usepackage{textcomp}
 \usepackage{xcolor}
+\graphicspath{{figures/}}
 \def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
     T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
 \begin{document}
@@ -27,357 +28,506 @@ Georgia Institute of Technology
 
 \maketitle
 
-\section{Problem and Motivation}
+\begin{abstract}
+Robots rarely know exactly where the obstacles are. We study grid path
+planning when the planner only receives a probabilistic occupancy map $Q$, and
+compare four planners: A* on a thresholded map, Risk-Aware A*, which adds
+$\lambda \cdot (-\log(1-q_i))$ to the cost of each cell, the pretrained
+Neural A* of Yonetani et al., and our Risk-Aware Neural A* (RANA), which
+trains the Neural A* cost encoder on $Q$ to imitate Risk-Aware A*. In our
+progress report the risk-aware cost gave no benefit. We traced this to two
+simplifications in how we simulated the sensor and turned its readings into
+probabilities, which left every map with only two probability values. With an
+estimate that also uses neighbouring readings, Risk-Aware A* finishes 93 and
+65 of 100 test mazes without a collision at 5\% and 15\% sensor noise, against
+70 and 44 for a tuned threshold. Over three training seeds, RANA is as safe as
+Risk-Aware A* and clearly safer than thresholded A* and the pretrained
+Neural A*. When the risk cost is small compared with the learned guidance, it
+also expands 2.3--2.7 times fewer cells than Risk-Aware A*, at the price of
+paths 5--8\% longer.
+\end{abstract}
 
-Reliable path planning is challenging in environments with uncertain obstacle information. Traditional A* relies on binary occupancy maps, which may lead to unsafe paths under perception uncertainty.
-Yonetani et al.~\cite{yonetani2021} introduced Neural A*, combining convolutional neural networks with differentiable A* search to improve search efficiency. However, the original framework does not explicitly consider collision risk arising from uncertain occupancy.
+\section{Introduction}
 
-We propose Risk-Aware Neural A, which incorporates probabilistic occupancy maps and risk-sensitive path costs. By training with risk-aware reference paths, our method aims to reduce collision risk while maintaining efficient path planning.
+Reliable path planning is challenging in environments with uncertain obstacle
+information. Occupancy grids~\cite{elfes1989} store, for every cell, the
+probability that it is occupied, but grid planners such as A*~\cite{hart1968}
+expect a binary map. The usual fix is to threshold the probabilities, which
+throws away how confident the map is. Yonetani et al.~\cite{yonetani2021}
+introduced Neural A*, which combines a convolutional encoder with a
+differentiable A* search and learns a cost map that makes the search expand far
+fewer cells. Neural A* also assumes a binary map, so it does not consider the
+collision risk that comes from uncertain occupancy.
 
+We proposed to keep the probabilities. Risk-Aware A* adds a risk cost to every
+cell it passes, and Risk-Aware Neural A* (RANA) feeds the probabilistic map
+into the Neural A* encoder and trains it on risk-aware reference paths. The
+hope was to reduce collisions while keeping Neural A*'s efficient search.
 
-\section{Proposed approach}
-We use a probabilistic occupancy grid map $Q$, where each cell $i$ stores
-the local probability of collision risk $q_i$.
-Standard A* and Neural A* converts each cell probability $q_i$ into a
-binary obstacle map using threshold $\tau$, where we sweep $\tau$ over a predefined range.
-Risk-aware methods use the probabilities $q_i$ directly instead of
-thresholding them. For each cell, define the additive risk cost
-$r_i=-\log(1-q_i)$. The path objective is
-\[
-J(P)=L(P)+\lambda\sum_{i\in P}r_i,
-\]
-where $L(P)$ is path length and $\lambda$ controls the trade-off between
-length and risk.
-% Its encoder and
-% search-based structure remain the same as standard Neural A*.
-
-% \subsection{Problem setting}
-Let $G=(V,E)$ be a two-dimensional grid graph, and let
-$M_i\in\{0,1\}$ denote whether cell $i$ in the ground-truth map is
-occupied. A simulated sensor produces an observation $Z$ with
-uncertainty level $\eta$. The probabilistic map given to the planner is
-$Q=(q_i)$, where $q_i=P(M_i=1\mid Z)$.
-Each planning instance has a start cell $s$ and a goal cell $g$, and a path $P$ is a sequence of adjacent cells
-from $s$ to $g$. All planners receive only $Q$, $s$, and $g$. 
-% Assuming cell occupancies are independent, the path's collision probability is
-% \[
-% p_{\mathrm{col}}(P)=1-\prod_{i\in P}(1-q_i),
-% \]
-% and $\sum_{i\in P}-\log(1-q_i)=-\log(1-p_{\mathrm{col}}(P))$ is its
-% additive risk cost.
-
-% \subsection{Methods}
-% We compare four methods:
-
-% \begin{itemize}
-%     \item \textbf{A*:} Threshold $Q$ into a binary map. A cell is treated
-%     as occupied if $q_i \geq \tau$. We sweep $\tau$ over a predefined
-%     range instead of fixing it at $0.5$, then find a shortest path.
-
-%     \item \textbf{Risk-Aware A*:} Use the probabilities directly. Define
-%     the cell risk as $r_i=-\log(1-q_i)$ and minimize
-%     \[
-%     J(P)=L(P)+\lambda\sum_{i\in P}r_i,
-%     \]
-%     where $L(P)$ is path length and $\lambda$ controls the trade-off
-%     between path length and risk.
-
-%     \item \textbf{Neural A*:} Use the probabilistic map as input to the
-%     encoder, but train toward shortest-path targets generated from the
-%     thresholded map using $\tau$.
-
-%     \item \textbf{Risk-Aware Neural A*:} Use the same Neural A*
-%     architecture and probabilistic-map input, but train toward
-%     risk-aware targets generated using $J(P)$.
-% \end{itemize}
-
-% For both Neural A* methods, the encoder predicts a guidance map and differentiable A* performs the search; the network does not generate the path directly. Cell occupancies are assumed to be independent when calculating cumulative path risk.
-
-\section{Expected results and experimental design}
-
-% \subsection{Experimental Setup}
-
-We will evaluate the four proposed methods on 2D grid maps with different obstacle configurations, following the experimental settings of Neural A*~\cite{yonetani2021}. Binary ground-truth maps will be used to generate probabilistic occupancy maps by simulating noisy and incomplete sensor observations at different uncertainty levels $\eta$. The occupancy threshold $\tau$ and risk weight $\lambda$ will be swept over predefined ranges, with model configurations selected using validation performance.
-
-% For a fair comparison, both Neural A* variants will use the same encoder architecture and training settings, differing only in their training targets and search costs.
-
-% The occupancy threshold $\tau$ and risk weight $\lambda$ will be swept over predefined ranges, with model configurations selected using validation performance.
-
-% Start and goal locations will be randomly sampled from connected free regions, with sufficient separation to avoid trivial planning problems.
-
-% The dataset will be divided into training, validation, and test sets with distinct map layouts. All methods will be evaluated on identical planning instances.
-
-% For a fair comparison, both Neural A* variants will use the same encoder architecture and training settings, differing only in their training targets and search costs. The occupancy threshold $\tau$ and risk weight $\lambda$ will be swept over predefined ranges, with model configurations selected using validation performance.
-
-% \subsection{Evaluation Metrics}
-
-We will evaluate the methods using the following metrics:
-
+Our progress report did not find any benefit: on 100 held-out mazes, a tuned
+threshold completed 71 and 42 routes without collision at 5\% and 15\% noise,
+and Risk-Aware A* completed 69 and 42. In this report we explain why, fix the
+cause, and then train and evaluate RANA. Our contributions are:
 \begin{itemize}
-    \item \textbf{Collision rate:} The percentage of planned paths that intersect occupied cells in the ground-truth binary map.
-    % measuring actual planning safety.s
-
-    \item \textbf{Path length:} The total length of the planned path.
-    % measuring the additional travel distance required to reduce risk.
-
-    \item \textbf{Path cost:} The risk-aware objective $J(P)$.
-    % compared against the optimal cost obtained from Risk-Aware A* under the same $\lambda$.
-
-    \item \textbf{Search efficiency:} The number of expanded nodes and computation time required to find a path.
-    % following the evaluation of the original Neural A* paper.
+    \item A diagnosis of the null result: the simulated sensor was equally
+    unreliable everywhere, and each cell's probability was computed from its
+    own reading only. Together these give every map just two probability
+    values, so the probabilistic map holds the same information as the
+    thresholded one.
+    \item Two fixes, tested with the classical planners: sensors whose
+    uncertainty varies across the map, and an occupancy estimate that also uses
+    the readings of neighbouring cells. Uncertainty that grows with distance is
+    not enough. What matters is whether $Q$ separates missed walls from free
+    cells, and that only pays off with a planner that prices risk.
+    \item Training and evaluation of RANA over three seeds in two settings, with
+    paired significance tests against all three baselines and an ablation that
+    replaces the learned guidance with a constant.
 \end{itemize}
 
-% \subsection{Expected Results}
+\section{Problem Formulation}
 
-We expect risk-aware methods to achieve lower collision rates than their threshold-based counterparts, particularly as map uncertainty increases. This improvement may come at the expense of longer paths, reflecting the trade-off controlled by $\lambda$. Finally, we will analyze how collision rate, path length, and search efficiency vary with uncertainty level $\eta$ and risk weight $\lambda$.
+Let $G=(V,E)$ be a two-dimensional grid graph with eight-connected moves, and
+let $M_i\in\{0,1\}$ denote whether cell $i$ in the ground-truth map is
+occupied. A simulated sensor produces an observation $Z$, and the
+probabilistic map given to the planner is $Q=(q_i)$ with
+$q_i \approx P(M_i=1\mid Z)$. Each planning instance has a start cell $s$ and a
+goal cell $g$, which are known to be free, and a path $P$ is a sequence of
+adjacent cells from $s$ to $g$. All planners receive only $Q$, $s$, and $g$.
 
-% These experiments will help determine whether learned search guidance can improve computational efficiency without significantly compromising planning safety.
-
-\section{Milestones and Roles}
-
-\textbf{M0 (Oct 16 to 26).} Each member independently reproduces one
-published Neural A* result. The team then implements Stream A jointly
-so that the probabilistic map representation $Q$ is fixed and shared
-before any downstream work begins. \emph{All members.}
-
-\textbf{M1 (Oct 27 to Nov 9).} Classical baselines: thresholded A* with
-$\tau$ swept, Risk-Aware A* with $\lambda$ swept, and the evaluation
-harness. This half of the study yields collision rate versus path
-length curves before any training starts. \emph{Yerin Kim}
-
-\textbf{M2 (Nov 10 to 23).} Learning: encoder modified to accept $Q$
-directly, risk-aware training targets generated from the ground-truth
-map, and both neural variants trained. \emph{Hsuan-Pin Chen, Chu-Rong Chen}
-
-\textbf{M3 (Nov 24 to 30).} Full evaluation of all four methods across
-uncertainty levels $\eta$, with $\tau$ and $\lambda$ sweeps and CPU and
-GPU timing. \emph{Joshua Pike}
-
-\textbf{M4 (Dec 1 to 16).} Presentation and final report; each member
-writes the section corresponding to their workstream.
-\emph{All members.}
-
-Nov 23 is a fixed decision point. If all four methods are not running
-end to end by that date, we fall back to an evaluation-only study using
-pretrained weights on thresholded maps, in which case the classical
-comparison and the timing study remain the primary results. All members will work on all sections, names attached to milestones dictate who takes lead.
-
-
-\newpage
-
-\section{Classical Planner Comparison}
-\label{sec:classical-comparison}
-
-\subsection{Planning Methods and Evaluation}
-\label{sec:classical-methods}
-
-We compared Thresholded A* and Risk-Aware A* on probabilistic
-occupancy grids. For each maze and sensor noise level, both planners
-received the same occupancy grid $Q$ and start--goal pair.
-
-Thresholded A* served as the classical baseline. The original
-Neural A* study used standard A* on binary occupancy maps
-\cite{yonetani2021}. To apply standard A* to probabilistic inputs,
-we converted $Q$ to a binary map by blocking each cell with
-occupancy probability $q_i \geq \tau$. Standard A* then minimized
-geometric path length over the passable cells.
-
-Risk-Aware A* used the occupancy probabilities directly in its path
-cost. It treated cells with $q_i=1$ as impassable and minimized
+For each cell, define the additive risk cost $r_i=-\log(1-q_i)$. If cell
+occupancies are independent, $\sum_{i\in P} r_i = -\log P(\text{every cell of }
+P\text{ is free})$, so the path objective
 \[
-    J(P) = L(P) + \lambda \sum_{i \in P \setminus \{s\}}
-    [-\log(1-q_i)],
+J(P)=L(P)+\lambda\sum_{i\in P\setminus\{s\}}r_i
 \]
-where $L(P)$ is geometric path length and $s$ is the start cell.
-Both planners used eight-neighbor movement with orthogonal step
-costs of $1$ and diagonal step costs of $\sqrt{2}$. The comparison
-measures whether retaining occupancy probabilities in the path
-cost improves collision-free completion and how it affects travel
-distance.
+trades the geometric path length $L(P)$ against the probability of getting
+through, with $\lambda$ setting the exchange rate. A path is
+\emph{collision-free} if it was found and none of its cells is occupied in the
+ground-truth map.
 
-We simulated noisy sensor readings by independently flipping each
-cell's ground-truth occupancy value with probability 5\% or 15\%.
-We converted the resulting readings to occupancy probabilities
-using Bayes' rule with a fixed occupancy prior of 0.25. We modeled
-the start and goal as known free by setting their occupancy
-probabilities to zero.
+\section{Methods}
 
-A returned path counted as a collision if it contained an occupied
-cell in the ground-truth map. We computed collision rate among
-returned paths and collision-free completion over all planning
-attempts. Mean path length was computed over returned paths.
+\subsection{Simulated Sensors}
+\label{sec:sensors}
 
-\subsection{Validation Pilot}
-\label{sec:classical-pilot}
+\textbf{Uniform} (from the progress report). Every cell is read once, and the
+reading is flipped with probability $\eta \in \{5\%, 15\%\}$. Bayes' rule with
+a fixed prior of 0.25 turns the reading into $q_i$.
 
-We first compared the planners on 16 validation mazes at each
-sensor flip rate. Table~\ref{tab:classical-pilot} reports selected
-configurations at both noise levels, and
-Fig.~\ref{fig:classical-pilot} shows the collision rate and mean
-path length across configurations that returned paths.
+\textbf{Multi-look.} Every cell is read between one and five times (uniformly
+at random), each time with flip rate $\eta$, and $q_i$ follows from the votes
+with the prior set to the training wall fraction, 0.107. Cells that were read
+more often get more confident probabilities. Our first RANA training run used
+this sensor.
+
+\textbf{Range-limited.} The robot scans from three viewpoints: its start cell
+and two random free cells. Each cell is read once, from the nearest viewpoint,
+and the flip rate grows linearly from 2\% at the viewpoint to 20\% at the
+sensor's range $R$. In the $R=12$ and $R=8$ conditions, cells farther than $R$
+from every viewpoint are not seen and keep the prior of 0.107. In the
+\emph{full view} condition every cell is seen, and the flip rate grows as for
+$R=12$ and stays at 20\% beyond it.
+
+\subsection{Occupancy Estimates}
+\label{sec:estimates}
+
+\textbf{Per-cell.} $q_i = P(M_i=1 \mid Z_i)$ uses only cell $i$'s own reading.
+This is what our progress report used. With the uniform sensor it can only take
+two values per map (Table~\ref{tab:two-values}).
+
+\textbf{Neighbours.} $q_i = P(M_i=1 \mid Z_i, b_i, n_i)$, where $b_i$ bins the
+cell's flip rate and $n_i$ is the number of its eight neighbours that were read
+as occupied. The table is counted on the 800 training mazes, with a few
+pseudo-counts that pull sparse entries towards the prior. The idea is that a
+wall the sensor missed usually sits in a line of wall readings, while a truly
+free cell usually sits in open space. This is the simplest learned estimate we
+could think of. We did not define it for the multi-look sensor.
+
+\subsection{Classical Planners}
+
+Both classical planners use eight-neighbour moves with step costs of $1$ and
+$\sqrt{2}$ and the straight-line distance to the goal as the heuristic.
+\textbf{Thresholded A*} blocks every cell with $q_i \geq \tau$ and returns the
+shortest path through the remaining cells. \textbf{Risk-Aware A*} minimises
+$J(P)$ directly and only treats cells with $q_i=1$ as impassable. Because the
+risk cost is never negative, the heuristic stays admissible and the returned
+path is optimal for $J$.
+
+\subsection{Neural Planners}
+
+\textbf{Pretrained Neural A*.} We use the checkpoint released
+with~\cite{yonetani2021}, which was trained on noise-free mazes. It plans on the
+thresholded map, using the same $\tau$ as thresholded A*.
+
+\textbf{Risk-Aware Neural A* (RANA).} The input has two channels: the free
+probability $1-Q$ and a map marking the start and goal. The encoder is the same
+convolutional network as in the released checkpoint (five $3\times3$
+convolution layers with 32 to 256 channels, batch normalisation, ReLU, and a
+sigmoid output). It produces a guidance value $\phi_i \in (0,1)$ for every
+cell. The differentiable A* of~\cite{yonetani2021} then searches with the cell
+cost
+\[
+c_i = \phi_i + \min\left(\lambda r_i,\ 100\right),
+\]
+so the learned guidance decides where the search looks first, while the risk
+term keeps it away from likely walls. No cell is a hard wall. The cap of 100
+keeps the exponentials in the differentiable node selection from underflowing.
+
+The training target for each instance is the path that Risk-Aware A* finds on
+the same $Q$ with the same $\lambda$. As in~\cite{yonetani2021}, the loss is the
+$L_1$ distance between the cells the differentiable search expands and the
+target path, so the encoder learns to expand cells along the risk-aware path
+and few others. We train from scratch with RMSprop (learning rate $10^{-3}$,
+batches of 100) for 50 epochs. Every epoch uses all 800 training mazes with new
+start cells and new sensor noise, and each maze gets one of the setting's two
+noise levels at random. During training the search may expand at most
+a quarter of the map ($T_{\max}=0.25$), and at test time it may expand all of
+it. We keep the checkpoint with the lowest validation loss.
+
+\section{Experimental Setup}
+
+\textbf{Data.} We use the $32\times32$ mazes of the MP dataset
+from~\cite{yonetani2021}: 800 training, 100 validation and 100 test mazes. Each
+split draws its start cells and sensor noise from a fixed random seed, so each
+maze has one start--goal pair and one noisy reading per sensor, and every
+planner sees exactly the same instance. Walls make up 10.7\% of the cells in
+the training mazes.
+
+\textbf{Tuning.} We tune $\tau$ over 12 values from 0.005 to 0.7 and $\lambda$
+over 11 values from 0 to 1000, separately for every sensor and estimate, on the
+validation mazes. The rule is the most collision-free paths, then the shorter
+mean path. The test mazes are used once. RANA needs $\lambda$ before training:
+we use $\lambda=200$ with the multi-look sensor (the value from our first
+training run) and $\lambda=1000$ with the uniform sensor and neighbour estimate
+(the value selected for Risk-Aware A* on validation).
+
+\textbf{Metrics.} We report the number of collision-free paths out of 100, the
+path length relative to the true shortest path on the ground-truth map, and the
+number of cells expanded by the search. For the neural planners, collisions are
+counted on the whole returned path mask. We do not report $J(P)$, since it
+depends on $\lambda$, which differs between settings, and Risk-Aware A*
+minimises it by construction.
+
+\textbf{Statistics.} Because all planners see the same instances, we compare
+two planners with the exact McNemar test~\cite{mcnemar1947} on the mazes where
+exactly one of them was collision-free. RANA is trained with three seeds (1234,
+2026 and 4321), and we report the mean and standard deviation over seeds. The
+baselines do not depend on the seed.
+
+\textbf{Compute.} RANA was trained on a rented RTX 3060 GPU (6--12\,s per
+epoch, about 5--10 minutes per run) and evaluated on a laptop CPU.
+
+\section{Results}
+
+\subsection{Why the First Setup Showed No Benefit}
+
+With the uniform sensor and the per-cell estimate, a cell read as free always
+gets the same small probability, whether it is truly free or a wall the sensor
+missed (Table~\ref{tab:two-values}). The collisions in our progress report came
+from exactly those missed walls, and no planner can tell them apart from free
+cells. Every threshold between the two values gives the same binary map, and
+Risk-Aware A* can only charge every cell read as free the same risk, so its
+best path is essentially the shortest path on the thresholded map. That is why
+the two planners tied (71 vs.\ 69 and 42 vs.\ 42). In the same report, the
+pretrained Neural A* visited 44--51\% fewer cells than the original authors'
+A* but was not consistently safer (69 vs.\ 56 collision-free at 5\% noise, 23
+vs.\ 33 at 15\%).
 
 \begin{table}[t]
     \centering
-    \caption{Selected pilot results on 16 validation mazes per
-    sensor flip rate. Length is the mean over returned paths,
-    in grid units.}
-    \label{tab:classical-pilot}
+    \caption{With the uniform sensor and the per-cell estimate, $Q$ takes only
+    two values (prior 0.25).}
+    \label{tab:two-values}
     \small
-    \setlength{\tabcolsep}{3pt}
-    \begin{tabular}{@{}llccc@{}}
+    \begin{tabular}{@{}lcc@{}}
         \hline
-        Noise & Planner & Found & Collision-free & Length \\
+        Noise & Cell read as occupied & Cell read as free \\
         \hline
-        5\%  & Thresholded ($\tau=0.50$) & 16/16 & 9/16 & 33.77 \\
-        5\%  & Risk-Aware ($\lambda=5$)  & 16/16 & 8/16 & 32.87 \\
-        5\%  & Risk-Aware ($\lambda=20$) & 16/16 & 9/16 & 33.77 \\
-        \hline
-        15\% & Thresholded ($\tau=0.50$) & 16/16 & 2/16 & 31.07 \\
-        15\% & Risk-Aware ($\lambda=5$)  & 16/16 & 3/16 & 30.52 \\
-        15\% & Risk-Aware ($\lambda=20$) & 16/16 & 2/16 & 31.11 \\
+        5\%  & 0.86 & 0.017 \\
+        15\% & 0.65 & 0.056 \\
         \hline
     \end{tabular}
 \end{table}
 
-At $\lambda=5$, Risk-Aware A* had a shorter mean path length at
-both noise levels. It completed one fewer route without collision
-at 5\% noise and one more at 15\% noise than Thresholded A* at
-$\tau=0.50$. At $\lambda=20$, the two planners had equal collision-free
-completion counts at both noise levels.
+\subsection{Fixing the Sensor and the Estimate}
+\label{sec:fixes}
 
-The thresholds $\tau=0.40$ and $\tau=0.50$ produced identical
-passability maps under the simulated sensor model. At
-$\tau=0.005$, Thresholded A* returned no paths at either noise
-level. Collision-free completion was therefore zero and collision
-rate was undefined.
+Table~\ref{tab:classical} pairs every sensor with both estimates on identical
+readings. Three findings stand out.
+
+\begin{table}[t]
+    \centering
+    \caption{Classical planners on 100 test mazes: collision-free paths. $\tau$
+    and $\lambda$ are tuned per sensor and estimate on validation, over wider
+    grids than in our progress report, so the uniform per-cell rows differ from
+    it by one maze. The multi-look rows use $\lambda=200$, as in RANA's
+    training.}
+    \label{tab:classical}
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabular}{@{}lcccc@{}}
+        \hline
+        & \multicolumn{2}{c}{Per-cell estimate} & \multicolumn{2}{c}{Neighbours estimate} \\
+        Sensor & Thresh. & Risk-Aware & Thresh. & Risk-Aware \\
+        \hline
+        uniform 5\%    & 71 & 70 & 70 & \textbf{93} \\
+        uniform 15\%   & 42 & 41 & 44 & \textbf{65} \\
+        full view      & 41 & 38 & 44 & \textbf{61} \\
+        $R=12$         & 32 & 29 & 31 & \textbf{41} \\
+        $R=8$          & 23 & 17 & 20 & 19 \\
+        multi-look 5\%  & 96 & \textbf{97} & -- & -- \\
+        multi-look 15\% & 69 & \textbf{79} & -- & -- \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\emph{The neighbour estimate is what makes risk-awareness pay.} With it,
+Risk-Aware A* beats the progress report's per-cell threshold by a wide margin:
+on the uniform sensor it was the only one of the two to finish safely on 22
+mazes against 0 at 5\% noise ($p<10^{-6}$), and on 25 against 2 at 15\%
+($p\approx10^{-5}$). Fig.~\ref{fig:estimates} shows why. Missed walls now get
+a higher probability than free cells (mean 0.029 vs.\ 0.006 at 5\% noise, 0.038
+vs.\ 0.020 at 15\%), while the per-cell estimate gives both exactly the same
+value. The log-loss of the estimate also drops, from 0.141 to 0.077 at 5\% and
+from 0.272 to 0.199 at 15\%.
+
+\emph{Both ingredients are needed.} Thresholding the better probabilities gains
+nothing (70 and 44). A missed wall at $q\approx0.03$ cannot be blocked without
+also blocking many free cells next to walls, which have similar
+neighbourhoods. The graded risk cost instead lets the planner prefer routes
+whose cells are safer as a whole. Risk-Aware A* on per-cell probabilities gains
+nothing either. The price is longer paths: Risk-Aware A* with the neighbour
+estimate returns paths 11\% longer than the true shortest path.
+
+\emph{Uncertainty that varies across the map is not enough on its own.} With
+the range-limited sensors and the per-cell estimate, Risk-Aware A* still loses
+to the threshold in all three conditions. A missed wall and a free cell at the
+same distance from a viewpoint still get the same $q$. With the neighbour
+estimate, Risk-Aware A* improves on full view (61 vs.\ 41; 23 vs.\ 3 mazes,
+$p\approx10^{-4}$) and $R=12$ (41 vs.\ 32; 14 vs.\ 5, $p=0.06$), but not on
+$R=8$, where about 61\% of each maze is never seen and most collisions hit
+unseen walls. The multi-look sensor is the exception. There the number of looks
+already separates cells, and Risk-Aware A* beats the threshold at 15\% noise
+using per-cell probabilities alone (79 vs.\ 69; 10 vs.\ 0 mazes, $p=0.002$).
 
 \begin{figure*}[t]
     \centering
-    \includegraphics[width=0.85\textwidth]{graph1.png}
-    \caption{Validation pilot collision rate among returned paths
-    versus mean path length at sensor flip rates of 5\% and 15\%.
-    Each point represents a planner configuration. Points with
-    identical values overlap. Configurations that returned no paths
-    are omitted.}
-    \label{fig:classical-pilot}
+    \includegraphics[width=0.9\textwidth]{q_per_cell_vs_neighbours.png}
+    \caption{One test maze with the uniform 15\% sensor. Left: ground truth with
+    the Risk-Aware A* path on the per-cell estimate (red), which cuts through
+    walls, and on the neighbour estimate (green), which does not. Middle: the
+    per-cell estimate has two values. Right: the neighbour estimate raises the
+    probability of cells in gaps of wall lines.}
+    \label{fig:estimates}
 \end{figure*}
 
-\subsection{Held-Out Classical Evaluation}
-\label{sec:classical-test}
+\subsection{Risk-Aware Neural A*}
 
-We selected one configuration per planner using the full 100-maze
-validation split. We evaluated thresholds
-$\tau \in \{0.005, 0.40, 0.50\}$ and risk weights
-$\lambda \in \{0, 5, 10, 12, 20\}$. We maximized mean collision-free
-completion across the two sensor flip rates and used shorter mean
-path length to break ties. Thresholds $\tau=0.40$ and $\tau=0.50$
-tied on both metrics, so we selected the smaller threshold. The
-selected risk weight was $\lambda=12$.
+We trained RANA in two settings: the multi-look sensor with the per-cell
+estimate ($\lambda=200$), and the uniform sensor with the neighbour estimate
+($\lambda=1000$). The best validation epochs were 38, 19 and 41 for the first
+setting and 38, 34 and 37 for the second. Table~\ref{tab:rana} and
+Fig.~\ref{fig:rana} compare RANA with the three baselines on the test mazes, and
+Table~\ref{tab:paired} gives the paired tests.
 
-We fixed these settings and evaluated both planners on the same
-100 held-out mazes at each sensor flip rate, using the same
-start--goal pair and sensor realization for both planners on each
-instance. Table~\ref{tab:classical-test} reports the results.
+\begin{table*}[t]
+    \centering
+    \caption{Test results (100 mazes per sensor). Safe: collision-free paths.
+    Len.: path length relative to the true shortest path, over all returned
+    paths (below 1 means some paths cut through walls). Exp.: cells expanded.
+    RANA: mean $\pm$ standard deviation over three seeds.}
+    \label{tab:rana}
+    \footnotesize
+    \setlength{\tabcolsep}{3.5pt}
+    \begin{tabular}{@{}lcccccccccccc@{}}
+        \hline
+        & \multicolumn{6}{c}{Multi-look sensor, per-cell estimate, $\lambda=200$}
+        & \multicolumn{6}{c}{Uniform sensor, neighbour estimate, $\lambda=1000$} \\
+        & \multicolumn{3}{c}{5\% noise} & \multicolumn{3}{c}{15\% noise}
+        & \multicolumn{3}{c}{5\% noise} & \multicolumn{3}{c}{15\% noise} \\
+        Planner & Safe & Len. & Exp. & Safe & Len. & Exp. & Safe & Len. & Exp. & Safe & Len. & Exp. \\
+        \hline
+        Thresholded A*       & 96 & 1.00 & 207 & 69 & 0.97 & 182 & 70 & 0.97 & 189 & 44 & 0.93 & 145 \\
+        Risk-Aware A*        & \textbf{97} & 1.04 & 216 & 79 & 1.09 & 293 & \textbf{93} & 1.11 & 271 & 65 & 1.12 & 481 \\
+        Pretrained Neural A* & 91 & 1.13 & 73 & 64 & 1.11 & 70 & 66 & 1.09 & 62 & 24 & 1.08 & 61 \\
+        RANA (ours)          & \textbf{97} & 1.12 & $79 \pm 2$ & $\mathbf{83 \pm 2}$ & 1.16 & $125 \pm 3$
+                             & \textbf{93} & 1.16 & $206 \pm 2$ & \textbf{66} & 1.16 & $515 \pm 1$ \\
+        \hline
+    \end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{seeds_safety_and_search.png}
+    \caption{Collision-free paths (left) and cells expanded (right) on the 100
+    test mazes. The multi-look groups use the per-cell estimate, the uniform
+    groups the neighbour estimate. RANA bars show the mean over three seeds,
+    with the standard deviation as error bars.}
+    \label{fig:rana}
+\end{figure*}
 
 \begin{table}[t]
     \centering
-    \caption{Held-out results. Both planners returned paths on
-    all 100 attempts at each sensor flip rate. Length is the mean
-    over returned paths, in grid units.}
-    \label{tab:classical-test}
+    \caption{Paired comparison of RANA with each baseline: mazes where only
+    RANA / only the baseline was collision-free (range over the three seeds).
+    $^{*}p<0.05$ and $^{***}p<0.001$ for every seed (exact McNemar).}
+    \label{tab:paired}
     \small
     \setlength{\tabcolsep}{3pt}
-    \begin{tabular}{@{}llccc@{}}
+    \begin{tabular}{@{}lccc@{}}
         \hline
-        Noise & Planner & Collided & Collision-free & Length \\
+        Sensor & vs.\ Thresh. & vs.\ Risk-Aware & vs.\ Pretrained \\
         \hline
-        5\%  & Thresholded A* & 29/100 & 71/100 & 33.62 \\
-        5\%  & Risk-Aware A*  & 31/100 & 69/100 & 33.38 \\
-        \hline
-        15\% & Thresholded A* & 58/100 & 42/100 & 31.59 \\
-        15\% & Risk-Aware A*  & 58/100 & 42/100 & 31.60 \\
+        multi-look 5\%  & 1 / 0 & 0 / 0 & 6 / 0$^{*}$ \\
+        multi-look 15\% & 13--16 / 0--1$^{***}$ & 5--7 / 1--3 & 18--21 / 0--1$^{***}$ \\
+        uniform 5\%     & 23 / 0$^{***}$ & 0 / 0 & 29 / 2$^{***}$ \\
+        uniform 15\%    & 25 / 3$^{***}$ & 2--3 / 1--2 & 43 / 1$^{***}$ \\
         \hline
     \end{tabular}
 \end{table}
 
-At 5\% sensor noise, Risk-Aware A* completed two fewer routes
-without collision than Thresholded A*, and its mean path length
-was 0.24 grid units shorter. At 15\% sensor noise, both planners
-completed 42 of 100 routes without collision, and their mean
-path lengths differed by 0.01 grid units. Under the tested sensor
-model and validation-selected settings, the risk penalty did not
-improve collision-free completion on the held-out mazes.
+\textbf{Safety.} RANA is safer than the pretrained Neural A* on all four
+sensors and for every seed, by 6 to 42 mazes. It is safer than thresholded A*
+on three of the four. The exception is multi-look 5\%, where almost every
+planner succeeds. Against Risk-Aware A*, however, the result is a tie. RANA
+finishes the same number of mazes at 5\% noise in both settings and one more at
+uniform 15\%. Its lead at multi-look 15\% (83 vs.\ 79) is not significant for
+any seed ($p=0.07$ to $0.51$).
 
-\subsection{Pretrained Neural A* Evaluation}
-\label{sec:pretrained-neural}
+\textbf{Search effort.} With the multi-look sensor, RANA keeps most of
+Neural A*'s efficiency. It expands 79 and 125 cells, against 216 and 293 for
+Risk-Aware A* (2.7 and 2.3 times fewer) and about 70 for the pretrained
+Neural A*. With the uniform sensor and the neighbour estimate this advantage
+mostly disappears. RANA expands 206 cells against 271 at 5\% noise, and slightly
+more than Risk-Aware A* at 15\% (515 vs.\ 481).
 
-We compared the pretrained Neural A* checkpoint with the Vanilla A*
-implementation provided by Yonetani et al.~\cite{yonetani2021}.
-Both planners received the same 100 held-out mazes and start--goal
-pairs at each sensor flip rate. We converted each probabilistic map
-to a binary passability map using the validation-selected threshold
-$\tau=0.40$. We counted visited cells from the search history and
-measured mean CPU runtime per batch of ten mazes after warm-up.
-Neural A* timing included the encoder and search.
+\textbf{Path length.} Learned guidance makes paths longer. On the mazes where
+both planners were collision-free, RANA's paths are 12--21\% longer than the
+true shortest path, against 4--18\% for Risk-Aware A*. For example, at
+multi-look 15\% the ratios are 1.19 and 1.13, and at uniform 15\% they are 1.21
+and 1.18. Thresholded A* stays within 2\% of the shortest path when it is safe.
+Its average over all returned paths is below 1 only because many of its paths
+cut through walls.
+
+Fig.~\ref{fig:paths} shows a typical case. Thresholded A* and the pretrained
+Neural A* take a short route through two walls that the sensor missed, while
+both risk-aware planners detour around them. In this maze RANA expands more
+cells than Risk-Aware A*, as it does on average in this setting.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{paths_uniform15_neighbours.png}
+    \caption{Test maze 2 with the uniform 15\% sensor and the neighbour
+    estimate (background: $Q$, darker is more likely a wall). Red crosses mark
+    collisions with true walls.}
+    \label{fig:paths}
+\end{figure*}
+
+\subsection{What the Learned Guidance Adds}
+
+To isolate the encoder, we ran the same search and risk cost with a constant
+guidance value instead of $\phi_i$ (Table~\ref{tab:constant}). With the
+multi-look sensor, the encoder does the saving. A constant of 1 is as safe but
+expands more than twice as many cells, and a constant of 0.25 expands about as
+few but is slightly less safe. With the neighbour estimate, a constant of 0.25
+matches RANA on both safety and cells expanded, so the encoder adds nothing.
 
 \begin{table}[t]
     \centering
-    \caption{Held-out results for the authors' planners. Both
-    returned paths on all 100 attempts at each noise level.
-    Visited cells are averaged per maze, and runtime is averaged
-    per batch of ten mazes.}
-    \label{tab:pretrained-neural}
+    \caption{RANA vs.\ the same search and risk cost with a constant guidance
+    (collision-free paths / cells expanded; RANA: mean over three seeds).}
+    \label{tab:constant}
     \small
-    \setlength{\tabcolsep}{3pt}
-    \begin{tabular}{@{}llccc@{}}
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{@{}lccc@{}}
         \hline
-        Noise & Planner & Collision-free & Visited & ms/batch \\
+        Sensor & RANA & Constant 1 & Constant 0.25 \\
         \hline
-        5\%  & Vanilla A* & 56/100 & 127.5 & 70.11 \\
-        5\%  & Neural A*  & 69/100 & 62.9  & 53.19 \\
-        \hline
-        15\% & Vanilla A* & 33/100 & 88.7 & 44.73 \\
-        15\% & Neural A*  & 23/100 & 49.3 & 38.25 \\
+        multi-look 5\%  & 97 / 79  & 97 / 189 & 95 / 92 \\
+        multi-look 15\% & 83 / 125 & 80 / 273 & 79 / 129 \\
+        uniform 5\%     & 93 / 206 & 93 / 273 & 93 / 211 \\
+        uniform 15\%    & 66 / 515 & 65 / 546 & 65 / 518 \\
         \hline
     \end{tabular}
 \end{table}
 
-As shown in Table~\ref{tab:pretrained-neural}, pretrained Neural A*
-visited about 51\% fewer cells at 5\% sensor noise and 44\% fewer
-cells at 15\% noise. It also had lower measured CPU runtime at both
-noise levels. At 5\% noise, Neural A* completed 13 more routes
-without collision than Vanilla A*. At 15\% noise, it completed
-10 fewer. The reduction in search effort therefore held at both
-tested noise levels, while the collision-free completion advantage
-was limited to the 5\% noise condition.
+The difference between the two settings comes from the size of the risk cost.
+The guidance is at most 1 per cell. With the multi-look sensor and
+$\lambda=200$, the median risk cost of a truly free test cell is 0.00 at 5\%
+noise and 0.75 at 15\%, so the guidance can steer the search. With the
+neighbour estimate and $\lambda=1000$, the median is 1.7 at 5\% and 26 at 15\%.
+The search is then driven by the risk term, and the guidance barely changes
+which cells are expanded.
 
-This evaluation used the supplied checkpoint on thresholded maps.
-The proposed Risk-Aware Neural A* variant was unevaluated.
+In our first training run (multi-look, one seed), we also trained an ablation
+without the risk term in the planner, so that the encoder had to learn the risk
+from the same targets. It was less safe (93 and 79 collision-free, against 97
+and 81 for the full model in that run) and unstable during training: its validation safety at 5\% noise moved between 59\% and 88\%
+from epoch to epoch, against 94--97\% for RANA. Keeping the explicit risk term
+in the search matters.
+
+\section{Discussion and Limitations}
+
+RANA learned what we asked of it. Its targets come from Risk-Aware A* on the
+same map, so its safety matches its teacher's and does not go beyond it. Its
+safety is also limited by how much information $Q$ carries, as
+Section~\ref{sec:fixes} showed. What
+learning can add on top is a cheaper search, and that only happens when the
+risk cost and the guidance are on comparable scales. A learnable scale for the
+guidance, or a learned heuristic in place of a per-cell cost, would be natural
+next steps.
+
+Our study has several limitations. Each test maze has one start--goal pair and
+one noise draw, so the paired tests rest on few discordant mazes, and results
+within two or three mazes should be read as ties. We also found that 8 of the
+100 test layouts appear in the training split of the dataset (with different
+starts and noise), which we did not remove. The sensors are simulated with
+independent per-cell errors, and $\lambda=1000$ is the largest value in our
+grid. We trained RANA only on the multi-look and uniform sensors, not the
+range-limited ones, and only on $32\times32$ mazes. We did not compare runtime,
+because the classical planners are written in pure Python and the neural ones
+run in PyTorch, which would make the comparison mostly about the
+implementation. Finally, every planner plans once. A robot that replans as it
+observes more cells could avoid walls that nobody had seen at the start, which
+none of our planners can do.
+
+Two further directions follow from our results. First, the neighbour table is a
+very simple learned estimate; a convolutional network that predicts
+$P(M_i=1 \mid Z)$ from the whole reading could separate missed walls from free
+cells much better and feed any of the risk-aware planners. Second, the
+range-limited sensors with replanning would be a more realistic test of
+risk-aware planning than one-shot plans on fully observed maps.
 
 \section{Conclusion}
 
-We evaluated path planning under simulated occupancy uncertainty
-using two classical planners and a pretrained Neural A* comparison.
-On 100 held-out mazes per sensor noise level, Risk-Aware A*
-completed 69 collision-free routes at 5\% noise, compared with
-71 for Thresholded A*. At 15\% noise, both completed 42
-collision-free routes. Under the tested sensor model and
-validation-selected settings, the explicit risk penalty did not
-improve collision-free completion.
+We set out to test whether planning on occupancy probabilities, with or
+without learning, reduces collisions. In our first setup it did not, because
+the sensor simulation and the per-cell estimate left the probabilistic map with
+no more information than a thresholded one. Once the estimate uses neighbouring
+readings, Risk-Aware A* finishes 93 and 65 of 100 test mazes without collision
+at 5\% and 15\% noise, against 70 and 44 for a tuned threshold. Risk-Aware
+Neural A* matches that safety over three seeds and is clearly safer than
+thresholded A* and the pretrained Neural A*. Where the risk cost does not
+dominate the search, it also expands 2.3--2.7 times fewer cells than
+Risk-Aware A*, with paths 5--8\% longer. The main lesson for us is that the
+quality of the probabilities decides safety, and the learned guidance decides
+search effort only when the cost function leaves it room to.
 
-In a separate comparison on thresholded maps, pretrained Neural A*
-visited about 51\% fewer cells at 5\% sensor noise and 44\% fewer
-at 15\% noise than the authors' Vanilla A*. It also had lower
-measured CPU runtime at both noise levels. Collision-free completion
-was higher for Neural A* at 5\% noise and lower at 15\% noise.
+\section*{Team Contributions}
+% TODO(team): confirm or edit. This repeats the leads from our proposal.
+Yerin Kim led the classical baselines and the evaluation harness, Hsuan-Pin
+Chen and Chu-Rong Chen led the learning workstream, and Joshua Pike led the
+full evaluation. All members contributed to the analysis, the presentation and
+this report.
 
-The evaluation used simulated cell-wise sensor noise and a supplied
-Neural A* checkpoint. The proposed Risk-Aware Neural A* variant
-remains unevaluated.
+\section*{Use of AI Tools}
+% TODO(team): adjust to the course's disclosure policy.
+We used Claude (Anthropic) as a coding assistant for parts of the simulation,
+training and evaluation code, and to help draft and edit this report. All
+experiments were run with our code, and we checked every reported number
+against the saved results.
 
-\clearpage
 \bibliographystyle{IEEEtran}
 \bibliography{references}
 
 \end{document}
-
