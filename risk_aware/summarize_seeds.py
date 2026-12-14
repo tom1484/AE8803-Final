@@ -1,7 +1,7 @@
 """Summarise Risk-Aware Neural A* over seeds from the per-maze results of evaluate.py.
 
     python risk_aware/summarize_seeds.py model/risk_aware/<run-s1234> model/risk_aware/<run-s2026> ...
-    python risk_aware/summarize_seeds.py <runs of several settings> --figure risk_aware/figures/seeds.png
+    python risk_aware/summarize_seeds.py <runs of several settings> --figure risk_aware/report/images/seeds.png
 
 Each run folder must hold held_out_planners.csv (directly or under checkpoints/).
 Prints, per sensor:

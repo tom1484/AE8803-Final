@@ -1,12 +1,12 @@
 # Presentation draft v2: Risk-Aware Neural A*, complete results (~5 min)
 
 > Status: draft, text and figures. Every number here is from the final report
-> (`risk_aware/report.tex`) and `risk_aware/README.md`.
+> (`risk_aware/report/main.tex`) and `risk_aware/README.md`.
 
 Grading: clarity, the evidence shown, and answers to questions.
 Plan: 7 slides, about 640 spoken words (about 4:50 at a normal pace).
 
-Figures, all in `risk_aware/figures/`:
+Figures, all in `risk_aware/report/images/`:
 
 | File | Used on |
 |---|---|

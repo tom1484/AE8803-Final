@@ -13,8 +13,7 @@ without driving into a true wall.
 | `risk_aware/evaluate.py` | Risk-Aware Neural A\* against the classical planners and the pretrained Neural A\* |
 | `risk_aware/eval_sensors.py` | Classical planners and the pretrained Neural A\* across sensors and estimates |
 | `risk_aware/summarize_seeds.py` | Mean ± sd over seeds, paired tests and a figure from `evaluate.py`'s per-maze results |
-| `risk_aware/figures/` | Figures for the report and talk |
-| `risk_aware/report.tex` | The final report (IEEE format; `references.bib` next to it) |
+| `risk_aware/report/` | The final report: `main.tex` (IEEE format), `references.bib`, and `images/` with its figures (also used in the talk) |
 | `risk_aware/notebooks/experiments.ipynb` | The report's experiments (Parts 2–6) and the new sensors and estimate (Part 7) |
 | `tests/test_risk_aware.py` | Tests, including exact reproduction of the report's baselines |
 | `presentation/` | Talk drafts (`draft_v2.md` has the complete results) and a plain-language explainer |
@@ -152,7 +151,7 @@ depend on the seed.
 | uniform 5%, neighbours | 70 (189) | 93 (271) | 66 (62) | **93** (206 ± 2) |
 | uniform 15%, neighbours | 44 (145) | 65 (481) | 24 (61) | **66** (515 ± 1) |
 
-![Collision-free paths and cells expanded](figures/seeds_safety_and_search.png)
+![Collision-free paths and cells expanded](report/images/seeds_safety_and_search.png)
 
 Paired tests, per seed: mazes where only RANA / only the baseline finished
 safely, exact McNemar p.
@@ -206,7 +205,7 @@ for run in model/risk_aware/{ml,uni-nb}-s*; do
   python risk_aware/evaluate.py --checkpoint $run/best.pt > $run/eval.log
 done
 python risk_aware/summarize_seeds.py model/risk_aware/{ml,uni-nb}-s* \
-    --figure risk_aware/figures/seeds_safety_and_search.png
+    --figure risk_aware/report/images/seeds_safety_and_search.png
 ```
 
 The runs (checkpoints, logs, `eval.log`, per-maze results) are in the bucket under

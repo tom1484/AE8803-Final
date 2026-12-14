@@ -7,7 +7,7 @@
 \usepackage{graphicx}
 \usepackage{textcomp}
 \usepackage{xcolor}
-\graphicspath{{figures/}}
+\usepackage{url}
 \def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
     T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
 \begin{document}
@@ -44,7 +44,8 @@ tuned threshold. Over three training seeds, RANA is as safe as
 Risk-Aware A* and clearly safer than thresholded A* and the pretrained
 Neural A*. When the risk cost is small compared with the learned guidance, it
 also expands 2.3--2.7 times fewer cells than Risk-Aware A*, at the price of
-paths 5--8\% longer.
+paths 5--8\% longer. Our code is available at
+\url{https://github.com/tom1484/AE8803-Final/tree/risk-aware}.
 \end{abstract}
 
 \section{Introduction}
@@ -312,7 +313,7 @@ using per-cell probabilities alone (79 vs.\ 69; 10 vs.\ 0 mazes, $p=0.002$).
 
 \begin{figure*}[t]
     \centering
-    \includegraphics[width=0.9\textwidth]{q_per_cell_vs_neighbours.png}
+    \includegraphics[width=0.9\textwidth]{images/q_per_cell_vs_neighbours.png}
     \caption{One test maze with the uniform 15\% sensor. Left: ground truth with
     the Risk-Aware A* path on the per-cell estimate (red), which cuts through
     walls, and on the neighbour estimate (green), which does not. Middle: the
@@ -358,7 +359,7 @@ Table~\ref{tab:paired} gives the paired tests.
 
 \begin{figure*}[t]
     \centering
-    \includegraphics[width=\textwidth]{seeds_safety_and_search.png}
+    \includegraphics[width=\textwidth]{images/seeds_safety_and_search.png}
     \caption{Collision-free paths (left) and cells expanded (right) on the 100
     test mazes. The multi-look groups use the per-cell estimate, the uniform
     groups the neighbour estimate. RANA bars show the mean over three seeds,
@@ -416,7 +417,7 @@ cells than Risk-Aware A*, as it does on average in this setting.
 
 \begin{figure*}[t]
     \centering
-    \includegraphics[width=\textwidth]{paths_uniform15_neighbours.png}
+    \includegraphics[width=\textwidth]{images/paths_uniform15_neighbours.png}
     \caption{Test maze 2 with the uniform 15\% sensor and the neighbour
     estimate (background: $Q$, darker is more likely a wall). Red crosses mark
     collisions with true walls.}
